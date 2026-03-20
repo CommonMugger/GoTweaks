@@ -1,6 +1,6 @@
-# CommonTweaks Widget
+# CommonTweaks
 
-CommonTweaks is based on [GoTweaks](https://github.com/corando98/GoTweaks) by [corando98](https://github.com/corando98). This fork builds directly on their work, with full credit and thanks to the GoTweaks project and its upstream lineage.
+CommonTweaks is a fork of [GoTweaks](https://github.com/corando98/GoTweaks) by [corando98](https://github.com/corando98). This project builds directly on that codebase, with full credit and thanks to the GoTweaks project and its upstream lineage.
 
 A powerful Game Bar widget for controlling gaming settings with your controller. Designed for handheld gaming PCs with deep integration for Legion Go, AMD Radeon GPUs, and performance tuning.
 
@@ -251,7 +251,7 @@ To ReAdd:
 
 Original project by [namquang93](https://github.com/namquang93).
 
-This project is based on [corando98/GoTweaks](https://github.com/corando98/GoTweaks), which brought substantial handheld-focused improvements and continued development on top of the original Xbox Game Bar project. CommonTweaks builds on that foundation with gratitude and full credit to the GoTweaks project.
+GoTweaks by [corando98](https://github.com/corando98) is the direct foundation for CommonTweaks. This fork is based on [corando98/GoTweaks](https://github.com/corando98/GoTweaks), and CommonTweaks continues from that work with full credit and thanks to the GoTweaks project.
 
 **Special Thanks:**
 - **Mute** (Legion Go Discord) - For always being available for testing and providing valuable user feedback
