@@ -45,10 +45,6 @@ namespace XboxGamingBar.Data
                 await Owner.Dispatcher.RunAsync(CoreDispatcherPriority.Normal, () => {
                     UI.Text = Value.IsValid() ? Value.GameId.Name : "No Game Detected";
                     AdditionalUI.IsEnabled = Value.IsValid();
-                    if (!Value.IsValid())
-                    {
-                        AdditionalUI.IsOn = false;
-                    }
 
                     // Update detected game text on Performance tab
                     if (detectedGameText != null)

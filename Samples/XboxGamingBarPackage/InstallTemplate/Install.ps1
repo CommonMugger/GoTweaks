@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Custom installer for GoTweaks that handles Debug-to-Release upgrades seamlessly.
+    Custom installer for CommonTweaks that handles Debug-to-Release upgrades seamlessly.
 
 .DESCRIPTION
     This script replaces the default Microsoft Add-AppDevPackage.ps1 wrapper with a robust
@@ -62,7 +62,7 @@ if (-not $script:ScriptPath) {
 }
 
 # Package identity
-$PackageName = "PlayandBuildCustom.10365195AA1EC"
+$PackageName = "CommonTweaksCustom.10365195AA1EC"
 
 # Processes to kill before installation
 $BlockingProcesses = @(
@@ -276,7 +276,7 @@ function Get-DependencyPackages {
 # Banner
 Write-Host ""
 Write-Host "=============================================" -ForegroundColor Cyan
-Write-Host "  GoTweaks Installer" -ForegroundColor White
+Write-Host "  CommonTweaks Installer" -ForegroundColor White
 Write-Host "=============================================" -ForegroundColor Cyan
 
 # Get script directory

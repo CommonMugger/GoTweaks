@@ -69,8 +69,10 @@ namespace XboxGamingBar
         public int OSPowerMode { get; set; } = 1;
         // Legion Performance Mode (1=Quiet, 2=Balanced, 3=Performance, 255=Custom)
         public int LegionPerformanceMode { get; set; } = 2;
-        // TDP Boost toggle state (per-profile)
+        // TDP Boost settings (per-profile)
         public bool TDPBoostEnabled { get; set; } = false;
+        public int TDPBoostSPPT { get; set; } = 1;
+        public int TDPBoostFPPT { get; set; } = 3;
         // HDR and Resolution settings (per-profile)
         public bool HDREnabled { get; set; } = false;
         public string Resolution { get; set; } = "";
@@ -107,6 +109,8 @@ namespace XboxGamingBar
                 OSPowerMode = this.OSPowerMode,
                 LegionPerformanceMode = this.LegionPerformanceMode,
                 TDPBoostEnabled = this.TDPBoostEnabled,
+                TDPBoostSPPT = this.TDPBoostSPPT,
+                TDPBoostFPPT = this.TDPBoostFPPT,
                 HDREnabled = this.HDREnabled,
                 Resolution = this.Resolution,
                 StickyTDPEnabled = this.StickyTDPEnabled,
@@ -580,6 +584,8 @@ namespace XboxGamingBar
         private bool isUserInitiatedProfileToggle = false; // Indicates user clicked Profile tile to toggle
         private bool isUserInitiatedTDPModeChange = false; // Indicates user clicked TDP Mode tile in Quick Tab
         private int savedLegionPerformanceMode = -1; // Stores Legion mode before per-game profile (-1 = not saved)
+        private DispatcherTimer pendingGameLossTimer;
+        private const int GameDetectionLossGraceSeconds = 3;
 
         // Controller profile state
         private ControllerProfile globalControllerProfile = new ControllerProfile();
@@ -607,6 +613,68 @@ namespace XboxGamingBar
 
             // Trim whitespace, normalize spaces
             return gameName.Trim();
+        }
+
+        private void CancelPendingGameLoss()
+        {
+            if (pendingGameLossTimer != null)
+            {
+                pendingGameLossTimer.Stop();
+                pendingGameLossTimer = null;
+                Logger.Info("Canceled pending game-loss transition.");
+            }
+        }
+
+        private void ScheduleDeferredGameLoss(string rawGameName)
+        {
+            CancelPendingGameLoss();
+
+            pendingGameLossTimer = new DispatcherTimer
+            {
+                Interval = TimeSpan.FromSeconds(GameDetectionLossGraceSeconds)
+            };
+
+            pendingGameLossTimer.Tick += (s, e) =>
+            {
+                CancelPendingGameLoss();
+
+                // If a valid game returned while the timer was pending, keep the current profile active.
+                string latestGameName = HasValidGame(SanitizeGameName(RunningGameText?.Text)) ? SanitizeGameName(RunningGameText.Text) : "";
+                if (HasValidGame(latestGameName))
+                {
+                    Logger.Info($"Deferred game-loss canceled because valid game '{latestGameName}' is active again.");
+                    return;
+                }
+
+                Logger.Info($"No valid game detected after {GameDetectionLossGraceSeconds}s grace period (last raw value: '{rawGameName}'). Clearing current game.");
+
+                if (PerGameProfileToggle?.IsOn == true)
+                {
+                    isInternalToggleDisable = true;
+                    PerGameProfileToggle.IsOn = false;
+                    isInternalToggleDisable = false;
+                }
+
+                if (HasValidGame(currentGameName))
+                {
+                    _ = RequestDisplaySettingsRefreshAsync();
+                }
+
+                currentGameName = "";
+                UpdateGameProfileCardVisibility();
+                UpdateProfileDisplay();
+
+                if (LosslessScalingCreateProfileButton != null)
+                {
+                    bool isInstalled = losslessScalingInstalled?.Value ?? false;
+                    LosslessScalingCreateProfileButton.IsEnabled = isInstalled && HasValidGame(currentGameName);
+                }
+
+                UpdateControllerProfileForGameChange("");
+            };
+
+            pendingGameLossTimer.Start();
+            Logger.Info($"Scheduled deferred game-loss transition in {GameDetectionLossGraceSeconds}s for raw value '{rawGameName}'.");
         }
 
         // Profile save settings - backed by fields to avoid UI thread access issues
@@ -1584,6 +1652,17 @@ namespace XboxGamingBar
             // Validate the game name - if invalid, use empty string instead
             string newGameName = HasValidGame(sanitizedName) ? sanitizedName : "";
 
+            if (HasValidGame(newGameName))
+            {
+                CancelPendingGameLoss();
+            }
+            else if (HasValidGame(currentGameName))
+            {
+                Logger.Info($"Transient game detection loss for '{currentGameName}' (raw: '{rawGameName}'). Waiting {GameDetectionLossGraceSeconds}s before clearing profiles.");
+                ScheduleDeferredGameLoss(rawGameName);
+                return;
+            }
+
             if (newGameName != currentGameName)
             {
                 Logger.Info($"Game changed from '{currentGameName}' to '{newGameName}' (raw: '{rawGameName}')");
@@ -2165,17 +2244,24 @@ namespace XboxGamingBar
                     return;
                 }
 
-                // Smart check: Only reapply if current hardware TDP differs from target
-                // Parse STAPM limit from currentTdp (format: "STAPM:21W FAST:21W SLOW:21W")
+                // Smart check: Only reapply if current hardware TDP differs from target.
+                // Support both RyzenAdj format ("STAPM:21W FAST:21W SLOW:21W")
+                // and Legion WMI format ("SPL:21W SPPL:25W FPPT:28W").
                 int currentStapmLimit = -1;
                 if (currentTdp != null && !string.IsNullOrEmpty(currentTdp.Value))
                 {
                     var parts = currentTdp.Value.Split(' ');
                     foreach (var part in parts)
                     {
-                        if (part.StartsWith("STAPM:"))
+                        if (part.StartsWith("STAPM:") || part.StartsWith("SPL:"))
                         {
-                            var valueStr = part.Substring(6).Replace("W", "");
+                            var separatorIndex = part.IndexOf(':');
+                            if (separatorIndex < 0 || separatorIndex >= part.Length - 1)
+                            {
+                                continue;
+                            }
+
+                            var valueStr = part.Substring(separatorIndex + 1).Replace("W", "");
                             if (int.TryParse(valueStr, out currentStapmLimit))
                             {
                                 break;
@@ -5266,6 +5352,8 @@ namespace XboxGamingBar
             if (SaveTDP && TDPBoostToggle != null)
             {
                 profile.TDPBoostEnabled = TDPBoostToggle.IsOn;
+                profile.TDPBoostSPPT = (int)(TDPBoostSPPTSlider?.Value ?? 1);
+                profile.TDPBoostFPPT = (int)(TDPBoostFPPTSlider?.Value ?? 3);
             }
             // HDR and Resolution
             if (SaveHDRResolution)
@@ -5319,6 +5407,16 @@ namespace XboxGamingBar
                     {
                         TDPBoostToggle.IsOn = profile.TDPBoostEnabled;
                         tdpBoostEnabled?.SetValue(profile.TDPBoostEnabled);
+                        if (TDPBoostSPPTSlider != null)
+                        {
+                            TDPBoostSPPTSlider.Value = profile.TDPBoostSPPT;
+                        }
+                        if (TDPBoostFPPTSlider != null)
+                        {
+                            TDPBoostFPPTSlider.Value = profile.TDPBoostFPPT;
+                        }
+                        tdpBoostSPPT?.SetValue(profile.TDPBoostSPPT);
+                        tdpBoostFPPT?.SetValue(profile.TDPBoostFPPT);
                         Logger.Info($"TDP Boost loaded from profile: {profile.TDPBoostEnabled}");
                     }
                 }
@@ -5761,6 +5859,8 @@ namespace XboxGamingBar
             container.Values["OSPowerMode"] = profile.OSPowerMode;
             container.Values["LegionPerformanceMode"] = profile.LegionPerformanceMode;
             container.Values["TDPBoostEnabled"] = profile.TDPBoostEnabled;
+            container.Values["TDPBoostSPPT"] = profile.TDPBoostSPPT;
+            container.Values["TDPBoostFPPT"] = profile.TDPBoostFPPT;
             container.Values["HDREnabled"] = profile.HDREnabled;
             container.Values["Resolution"] = profile.Resolution;
             container.Values["StickyTDPEnabled"] = profile.StickyTDPEnabled;
@@ -5804,6 +5904,8 @@ namespace XboxGamingBar
                     profile.LegionPerformanceMode = (int)container.Values["LegionPerformanceMode"];
                 }
                 profile.TDPBoostEnabled = container.Values.ContainsKey("TDPBoostEnabled") ? (bool)container.Values["TDPBoostEnabled"] : false;
+                profile.TDPBoostSPPT = container.Values.ContainsKey("TDPBoostSPPT") ? (int)container.Values["TDPBoostSPPT"] : 1;
+                profile.TDPBoostFPPT = container.Values.ContainsKey("TDPBoostFPPT") ? (int)container.Values["TDPBoostFPPT"] : 3;
                 profile.HDREnabled = container.Values.ContainsKey("HDREnabled") ? (bool)container.Values["HDREnabled"] : false;
                 profile.Resolution = container.Values.ContainsKey("Resolution") ? (string)container.Values["Resolution"] : "";
                 profile.StickyTDPEnabled = container.Values.ContainsKey("StickyTDPEnabled") ? (bool)container.Values["StickyTDPEnabled"] : true;

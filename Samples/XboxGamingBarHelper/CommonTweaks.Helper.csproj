@@ -6,8 +6,8 @@
     <Platform Condition=" '$(Platform)' == '' ">AnyCPU</Platform>
     <ProjectGuid>{A3EDC1D2-3DFC-4956-A90C-FF274E90CCE5}</ProjectGuid>
     <OutputType>WinExe</OutputType>
-    <RootNamespace>XboxGamingBarHelper</RootNamespace>
-    <AssemblyName>XboxGamingBarHelper</AssemblyName>
+    <RootNamespace>CommonTweaks.Helper</RootNamespace>
+    <AssemblyName>CommonTweaks.Helper</AssemblyName>
     <TargetFrameworkVersion>v4.8</TargetFrameworkVersion>
     <FileAlignment>512</FileAlignment>
     <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
@@ -23,7 +23,7 @@
     <UpdateRequired>false</UpdateRequired>
     <MapFileExtensions>true</MapFileExtensions>
     <ApplicationRevision>0</ApplicationRevision>
-    <ApplicationVersion>1.0.0.%2a</ApplicationVersion>
+    <ApplicationVersion>0.1.0.%2a</ApplicationVersion>
     <IsWebBootstrapper>false</IsWebBootstrapper>
     <UseApplicationTrust>false</UseApplicationTrust>
     <BootstrapperEnabled>true</BootstrapperEnabled>
@@ -492,9 +492,9 @@
     <None Include="packages.config" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Shared\Shared.csproj">
+    <ProjectReference Include="..\Shared\CommonTweaks.Contracts.csproj">
       <Project>{dab6c52a-b200-4478-925e-fa2e05169c7e}</Project>
-      <Name>Shared</Name>
+      <Name>CommonTweaks.Contracts</Name>
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>

@@ -2,6 +2,8 @@
 
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
+    <RootNamespace>CommonTweaks.Contracts</RootNamespace>
+    <AssemblyName>CommonTweaks.Contracts</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>

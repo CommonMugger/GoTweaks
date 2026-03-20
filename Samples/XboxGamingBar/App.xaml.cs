@@ -232,7 +232,7 @@ namespace XboxGamingBar
                     rootFrame.NavigationFailed += OnNavigationFailed;
                     Window.Current.Content = rootFrame;
 
-                    if (widgetArgs.AppExtensionId == "GamingWidget")
+                    if (widgetArgs.AppExtensionId == "CommonTweaksWidget")
                     {
                         // Create Game Bar widget object which bootstraps the connection with Game Bar
                         gamingXboxGameBarWidget = new XboxGameBarWidget(widgetArgs, Window.Current.CoreWindow, rootFrame);
@@ -241,7 +241,7 @@ namespace XboxGamingBar
 
                         Window.Current.Closed += GamingWidgetWindow_Closed;
                     }
-                    else if (widgetArgs.AppExtensionId == "GamingWidgetSettings")
+                    else if (widgetArgs.AppExtensionId == "CommonTweaksWidgetSettings")
                     {
                         gamingSettingsXboxGameBarWidget = new XboxGameBarWidget(widgetArgs, Window.Current.CoreWindow, rootFrame);
                         rootFrame.Navigate(typeof(GamingWidgetSettings), gamingSettingsXboxGameBarWidget);

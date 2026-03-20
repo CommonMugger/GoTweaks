@@ -9,14 +9,14 @@
   IgnorableNamespaces="uap uap3 mp rescap">
 
   <Identity
-    Name="PlayandBuild.10365195AA1EC"
+    Name="CommonTweaks.10365195AA1EC"
     Publisher="CN=632C25E4-B6CB-4B80-A9DB-AAB4012EE37A"
-    Version="1.0.0.0" />
+    Version="0.1.0.0" />
 
   <mp:PhoneIdentity PhoneProductId="c2dd2cd0-7156-428e-b305-d3dd3505b10d" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>GoTweaks</DisplayName>
+    <DisplayName>CommonTweaks</DisplayName>
     <PublisherDisplayName>Play and Build</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -34,10 +34,10 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="XboxGamingBar.App">
       <uap:VisualElements
-        DisplayName="GoTweaks"
+        DisplayName="CommonTweaks"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png"
-        Description="GoTweaks widget for changing system settings during game sessions with gamepad."
+        Description="CommonTweaks widget for changing system settings during game sessions with gamepad."
         BackgroundColor="transparent">
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" Square71x71Logo="Assets\SmallTile.png" Square310x310Logo="Assets\LargeTile.png"/>
         <uap:SplashScreen Image="Assets\SplashScreen.png" />
@@ -45,15 +45,15 @@
       <Extensions>
         <uap3:Extension Category="windows.appExtension">
           <uap3:AppExtension Name="microsoft.gameBarUIExtension"
-                             Id="GamingWidget"
-                             DisplayName="GoTweaks"
-                             Description="GoTweaks widget for changing system settings during game sessions with gamepad."
+                             Id="CommonTweaksWidget"
+                             DisplayName="CommonTweaks"
+                             Description="CommonTweaks widget for changing system settings during game sessions with gamepad."
                              PublicFolder="Assets">
             <uap3:Properties>
               <GameBarWidget Type="Standard">
                 <HomeMenuVisible>true</HomeMenuVisible>
                 <PinningSupported>true</PinningSupported>
-                <SettingsSupported AppExtensionId="GamingWidgetSettings" />
+                <SettingsSupported AppExtensionId="CommonTweaksWidgetSettings" />
                 <Window>
                   <Size>
                     <Height>670</Height>
@@ -75,9 +75,9 @@
 
 		<uap3:Extension Category="windows.appExtension">
 			<uap3:AppExtension Name="microsoft.gameBarUIExtension"
-							Id="GamingWidgetSettings"
-							DisplayName="GoTweaks Settings"
-							Description="GoTweaks settings."
+							Id="CommonTweaksWidgetSettings"
+							DisplayName="CommonTweaks Settings"
+							Description="CommonTweaks settings."
 							PublicFolder="Assets">
 				<uap3:Properties>
 					<GameBarWidget Type="Settings">

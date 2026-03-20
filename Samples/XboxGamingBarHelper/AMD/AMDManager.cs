@@ -376,80 +376,15 @@ namespace XboxGamingBarHelper.AMD
             amdImageSharpeningEnabled = new AMDImageSharpeningEnabledProperty(amdImageSharpeningSetting.IsEnabled(), this);
             amdImageSharpeningSharpness = new AMDImageSharpeningSharpnessProperty(amdImageSharpeningSetting.GetSharpness(), this);
 
-            Logger.Info("Get AMD Display Custom Color.");
-            // Get display list and find a display that supports custom color
-            var displayListPointer = ADLX.new_displayListP_Ptr();
-            adlxDisplayServices.GetDisplays(displayListPointer);
-            var displayList = ADLX.displayListP_Ptr_value(displayListPointer);
-            Logger.Info($"Display list: {displayList}, Size: {displayList?.Size() ?? 0}");
-
-            bool foundSupportedDisplay = false;
-            if (displayList != null && displayList.Size() > 0)
-            {
-                // Try each display to find one that supports custom color
-                for (uint i = 0; i < displayList.Size(); i++)
-                {
-                    var displayPointer = ADLX.new_displayP_Ptr();
-                    displayList.At(i, displayPointer);
-                    var display = ADLX.displayP_Ptr_value(displayPointer);
-                    Logger.Info($"Checking display {i}: {display}");
-
-                    var displayCustomColorPointer = ADLX.new_displayCustomColorP_Ptr();
-                    var customColorResult = adlxDisplayServices.GetCustomColor(display, displayCustomColorPointer);
-                    Logger.Info($"Display {i} GetCustomColor result: {customColorResult}");
-
-                    if (customColorResult == ADLX_RESULT.ADLX_OK)
-                    {
-                        var displayCustomColor = ADLX.displayCustomColorP_Ptr_value(displayCustomColorPointer);
-                        Logger.Info($"Display {i} CustomColor: {displayCustomColor}");
-
-                        if (displayCustomColor != null)
-                        {
-                            var tempSetting = new AMDDisplayCustomColorSetting(displayCustomColor);
-                            bool brightnessSupported = tempSetting.IsBrightnessSupported();
-                            bool contrastSupported = tempSetting.IsContrastSupported();
-                            bool saturationSupported = tempSetting.IsSaturationSupported();
-                            bool temperatureSupported = tempSetting.IsTemperatureSupported();
-
-                            Logger.Info($"Display {i} supports: Brightness={brightnessSupported}, Contrast={contrastSupported}, Saturation={saturationSupported}, Temperature={temperatureSupported}");
-
-                            // If this display supports any custom color feature, use it
-                            if (brightnessSupported || contrastSupported || saturationSupported || temperatureSupported)
-                            {
-                                amdDisplayCustomColorSetting = tempSetting;
-                                amdDisplayBrightnessSupported = new AMDDisplayBrightnessSupportedProperty(brightnessSupported, this);
-                                amdDisplayBrightness = new AMDDisplayBrightnessProperty(amdDisplayCustomColorSetting.GetBrightness(), this);
-                                amdDisplayContrastSupported = new AMDDisplayContrastSupportedProperty(contrastSupported, this);
-                                amdDisplayContrast = new AMDDisplayContrastProperty(amdDisplayCustomColorSetting.GetContrast(), this);
-                                amdDisplaySaturationSupported = new AMDDisplaySaturationSupportedProperty(saturationSupported, this);
-                                amdDisplaySaturation = new AMDDisplaySaturationProperty(amdDisplayCustomColorSetting.GetSaturation(), this);
-                                amdDisplayTemperatureSupported = new AMDDisplayTemperatureSupportedProperty(temperatureSupported, this);
-                                amdDisplayTemperature = new AMDDisplayTemperatureProperty(amdDisplayCustomColorSetting.GetTemperature(), this);
-                                Logger.Info($"Using display {i} for custom color settings");
-                                foundSupportedDisplay = true;
-                                break;
-                            }
-                            else
-                            {
-                                tempSetting.Dispose();
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (!foundSupportedDisplay)
-            {
-                Logger.Warn("No displays with custom color support found, using defaults.");
-                amdDisplayBrightnessSupported = new AMDDisplayBrightnessSupportedProperty(false, this);
-                amdDisplayBrightness = new AMDDisplayBrightnessProperty(0, this);
-                amdDisplayContrastSupported = new AMDDisplayContrastSupportedProperty(false, this);
-                amdDisplayContrast = new AMDDisplayContrastProperty(100, this);
-                amdDisplaySaturationSupported = new AMDDisplaySaturationSupportedProperty(false, this);
-                amdDisplaySaturation = new AMDDisplaySaturationProperty(100, this);
-                amdDisplayTemperatureSupported = new AMDDisplayTemperatureSupportedProperty(false, this);
-                amdDisplayTemperature = new AMDDisplayTemperatureProperty(6500, this);
-            }
+            Logger.Info("AMD display custom color bindings are unavailable in this ADLX package; using unsupported defaults.");
+            amdDisplayBrightnessSupported = new AMDDisplayBrightnessSupportedProperty(false, this);
+            amdDisplayBrightness = new AMDDisplayBrightnessProperty(0, this);
+            amdDisplayContrastSupported = new AMDDisplayContrastSupportedProperty(false, this);
+            amdDisplayContrast = new AMDDisplayContrastProperty(100, this);
+            amdDisplaySaturationSupported = new AMDDisplaySaturationSupportedProperty(false, this);
+            amdDisplaySaturation = new AMDDisplaySaturationProperty(100, this);
+            amdDisplayTemperatureSupported = new AMDDisplayTemperatureSupportedProperty(false, this);
+            amdDisplayTemperature = new AMDDisplayTemperatureProperty(6500, this);
 
             Logger.Info("AMD Manager initialized successfully.");
 

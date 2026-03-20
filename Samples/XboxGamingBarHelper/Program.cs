@@ -73,7 +73,7 @@ namespace XboxGamingBarHelper
         static async Task Main(string[] args)
         {
             // Ensure only one instance of the helper runs at a time
-            const string mutexName = "Global\\XboxGamingBarHelper_SingleInstance";
+            const string mutexName = "Global\\CommonTweaksHelper_SingleInstance";
             bool createdNew;
 
             try
@@ -112,7 +112,7 @@ namespace XboxGamingBarHelper
         {
             Logger.Info("Initialize connection...");
             connection = new AppServiceConnection();
-            connection.AppServiceName = "XboxGamingBarService";
+            connection.AppServiceName = "CommonTweaksService";
             connection.PackageFamilyName = Package.Current.Id.FamilyName;
             connection.RequestReceived += Connection_RequestReceived;
             connection.ServiceClosed += Connection_ServiceClosed;

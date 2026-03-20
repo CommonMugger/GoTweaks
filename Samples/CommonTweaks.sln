@@ -3,13 +3,16 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.7.34024.191
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XboxGamingBar", "XboxGamingBar\XboxGamingBar.csproj", "{94D05A38-04B0-4EA4-AD28-4ADFE4719E84}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CommonTweaks.App", "XboxGamingBar\CommonTweaks.App.csproj", "{94D05A38-04B0-4EA4-AD28-4ADFE4719E84}"
 EndProject
-Project("{C7167F0D-BC9F-4E6E-AFE1-012C56B48DB5}") = "XboxGamingBarPackage", "XboxGamingBarPackage\XboxGamingBarPackage.wapproj", "{597ED983-DC3B-4A0A-9023-3C8AEA2FAADA}"
+Project("{C7167F0D-BC9F-4E6E-AFE1-012C56B48DB5}") = "CommonTweaks.Package", "XboxGamingBarPackage\CommonTweaks.Package.wapproj", "{597ED983-DC3B-4A0A-9023-3C8AEA2FAADA}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "XboxGamingBarHelper", "XboxGamingBarHelper\XboxGamingBarHelper.csproj", "{A3EDC1D2-3DFC-4956-A90C-FF274E90CCE5}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CommonTweaks.Helper", "XboxGamingBarHelper\CommonTweaks.Helper.csproj", "{A3EDC1D2-3DFC-4956-A90C-FF274E90CCE5}"
+	ProjectSection(ProjectDependencies) = postProject
+		{B9106003-FDC7-4318-A4C7-31C40484CD4E} = {B9106003-FDC7-4318-A4C7-31C40484CD4E}
+	EndProjectSection
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Shared", "Shared\Shared.csproj", "{DAB6C52A-B200-4478-925E-FA2E05169C7E}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CommonTweaks.Contracts", "Shared\CommonTweaks.Contracts.csproj", "{DAB6C52A-B200-4478-925E-FA2E05169C7E}"
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ADLXCSharpBind", "..\ADLX\Samples\csharp\ADLXCSharpBind\ADLXCSharpBind\ADLXCSharpBind.vcxproj", "{B9106003-FDC7-4318-A4C7-31C40484CD4E}"
 EndProject

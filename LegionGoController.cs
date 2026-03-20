@@ -275,6 +275,25 @@ public class LegionGoController : IDisposable
         return SendCommand(CreateCommand(0x00, 0x12, 0x0A, (byte)controller, 0x01, 0x11, 0x01, (byte)button, 0x01));
     }
 
+    /// <summary>
+    /// Compatibility wrapper used by the helper's gamepad-remap path.
+    /// Gamepad button remaps are sent against the unified controller profile.
+    /// </summary>
+    public bool SetGamepadButtonMappingAdvanced(GamepadButton button, MappingType type, params byte[] mappings)
+    {
+        var bytes = new List<byte> { 0x00, 0x12, 0x0A, 0x04, 0x01, 0x11, 0x01, (byte)button, (byte)type };
+        bytes.AddRange(mappings);
+        return SendCommand(CreateCommand(bytes.ToArray()));
+    }
+
+    /// <summary>
+    /// Compatibility wrapper used by the helper's gamepad-remap path.
+    /// </summary>
+    public bool ClearGamepadButtonMapping(GamepadButton button)
+    {
+        return SendCommand(CreateCommand(0x00, 0x12, 0x0A, 0x04, 0x01, 0x11, 0x01, (byte)button, 0x01));
+    }
+
     #endregion
 
     #region Touchpad Control
@@ -311,6 +330,15 @@ public class LegionGoController : IDisposable
             0x01
         );
         return SendCommand(command);
+    }
+
+    /// <summary>
+    /// Compatibility shim for helper code that expects joystick-as-mouse support
+    /// in this library revision.
+    /// </summary>
+    public bool SetJoystickAsMouse(Controller controller, bool enabled, int sensitivity)
+    {
+        return false;
     }
 
     #endregion
@@ -952,6 +980,38 @@ public enum MappingType : byte
     Keyboard = 0x02,
     /// <summary>Map to mouse button</summary>
     Mouse = 0x03
+}
+
+/// <summary>
+/// Unified gamepad button identifiers used by the helper's JSON remap format.
+/// Values match the HID codes expected by the firmware remap commands.
+/// </summary>
+public enum GamepadButton : byte
+{
+    LSClick = 0x03,
+    LSUp = 0x04,
+    LSDown = 0x05,
+    LSLeft = 0x06,
+    LSRight = 0x07,
+    RSClick = 0x08,
+    RSUp = 0x09,
+    RSDown = 0x0A,
+    RSLeft = 0x0B,
+    RSRight = 0x0C,
+    DPadUp = 0x0D,
+    DPadDown = 0x0E,
+    DPadLeft = 0x0F,
+    DPadRight = 0x10,
+    A = 0x12,
+    B = 0x13,
+    X = 0x14,
+    Y = 0x15,
+    LB = 0x16,
+    LT = 0x17,
+    RB = 0x18,
+    RT = 0x19,
+    View = 0x23,
+    Menu = 0x24
 }
 
 /// <summary>

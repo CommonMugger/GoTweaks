@@ -161,6 +161,8 @@ namespace XboxGamingBarHelper.Systems
         // Keep track to current opening windows to determine currently running game.
         private Dictionary<int, ProcessWindow> ProcessWindows { get; }
         private Dictionary<int, AppEntry> AppEntries { get; }
+        private DateTime? runningGameLossDetectedAt;
+        private const int RunningGameLossGraceSeconds = 3;
 
         public SystemManager(AppServiceConnection connection, IReadOnlyDictionary<GameId, GameProfile> profiles) : base(connection)
         {
@@ -441,6 +443,36 @@ namespace XboxGamingBarHelper.Systems
 
             var currentRunningGame = GetRunningGame();
             var previousRunningGame = RunningGame.Value;
+
+            // Treat short-lived invalid detections as transient to avoid dropping per-game profiles
+            // during controller detach/reconnect and similar hardware/display churn.
+            if (!currentRunningGame.IsValid() && previousRunningGame.IsValid())
+            {
+                if (!runningGameLossDetectedAt.HasValue)
+                {
+                    runningGameLossDetectedAt = DateTime.UtcNow;
+                    Logger.Info($"Running game detection lost for {previousRunningGame.GameId.Name}; waiting {RunningGameLossGraceSeconds}s before clearing.");
+                }
+
+                var elapsed = DateTime.UtcNow - runningGameLossDetectedAt.Value;
+                if (elapsed < TimeSpan.FromSeconds(RunningGameLossGraceSeconds))
+                {
+                    Logger.Debug($"Suppressing transient running game loss for {previousRunningGame.GameId.Name}; elapsed {elapsed.TotalMilliseconds:F0}ms.");
+                    currentRunningGame = previousRunningGame;
+                }
+                else
+                {
+                    Logger.Info($"Running game loss persisted for {elapsed.TotalSeconds:F1}s; clearing active game.");
+                }
+            }
+            else
+            {
+                if (runningGameLossDetectedAt.HasValue && currentRunningGame.IsValid())
+                {
+                    Logger.Info($"Running game detection recovered with {currentRunningGame.GameId.Name} before grace period expired.");
+                }
+                runningGameLossDetectedAt = null;
+            }
 
             // RunningGame equality now compares both GameId and IsForeground
             if (previousRunningGame != currentRunningGame)
