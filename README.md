@@ -257,10 +257,6 @@ This project is based on [corando98/GoTweaks](https://github.com/corando98/GoTwe
 - **Mute** (Legion Go Discord) - For always being available for testing and providing valuable user feedback
 - **The Community** - For reporting issues and helping make this app better for everyone
 
-## Support Development
-- Donations are always appreciated, do not feel obligated to donate. Anything helps
-- [Donate](https://www.paypal.com/paypalme/corando98)
-
 ## License
 
 This project is open source. See LICENSE file for details.
