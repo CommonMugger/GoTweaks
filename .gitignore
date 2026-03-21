@@ -330,3 +330,6 @@ ASALocalRun/
 .mfractor/
 Samples/DisplayEvents
 Samples/DisplayInfo
+
+# CommonTweaks local test-signing material
+Samples/XboxGamingBarPackage/TestCertificate/

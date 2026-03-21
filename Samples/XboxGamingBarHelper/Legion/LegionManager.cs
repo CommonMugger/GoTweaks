@@ -1,10 +1,18 @@
 using LegionGo;
 using LegionGoLibrary;
+using Microsoft.Win32;
 using NLog;
 using Shared.Enums;
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.Linq;
+using System.ServiceProcess;
+using System.Threading;
+using System.Threading.Tasks;
 using Windows.ApplicationModel.AppService;
+using Windows.Foundation.Collections;
 using XboxGamingBarHelper.Core;
 
 namespace XboxGamingBarHelper.Legion
@@ -80,12 +88,70 @@ namespace XboxGamingBarHelper.Legion
         // Rate-limiting for fan speed refresh (WMI calls are CPU-expensive)
         private DateTime lastFanSpeedRefresh = DateTime.MinValue;
         private const int FAN_SPEED_REFRESH_INTERVAL_MS = 2000; // Refresh fan speed every 2 seconds
+        private DateTime lastTdpRefresh = DateTime.MinValue;
+        private const int TDP_REFRESH_INTERVAL_MS = 2000; // Refresh Legion custom TDP readback every 2 seconds
+        private DateTime lastConflictRefresh = DateTime.MinValue;
+        private const int CONFLICT_REFRESH_INTERVAL_MS = 3000;
+        private string legionConflictProcesses = "";
+        private int controllerStateReapplyGeneration = 0;
+        private static readonly int[] ControllerStateReapplyDelaysMs = { 0, 750, 2000, 5000 };
+        private static readonly string[] KnownLegionConflictServiceNames =
+        {
+            "ImControllerService",
+            "LSService",
+            "LegionService",
+            "UDCService",
+            "UDClientService",
+            "LenovoVantageService"
+        };
+        private LegionGoController specialButtonMonitorController;
+        private CancellationTokenSource specialButtonMonitorCancellation;
+        private Task specialButtonMonitorTask;
+        private readonly object specialButtonMonitorLock = new object();
+        private readonly Dictionary<LegionSpecialButton, DateTime> specialButtonLastTriggered = new Dictionary<LegionSpecialButton, DateTime>();
+        private static readonly TimeSpan SpecialButtonDebounce = TimeSpan.FromMilliseconds(600);
+        private static readonly int[] SpecialButtonConflictCleanupDelaysMs = { 0, 600, 1800, 4500 };
+        private static readonly int[] CommonTweaksRestoreDelaysMs = { 0, 500, 1500 };
+        private static readonly string[] KnownLegionConflictImagePatterns =
+        {
+            "Legion*.exe",
+            "LS*.exe",
+            "Space*.exe",
+            "LenovoLegion*.exe",
+            "Lenovo*.exe"
+        };
+        private static readonly string[] KnownLegionStartupTokens =
+        {
+            "legion",
+            "legion space",
+            "lslauncher",
+            "lsdaemon",
+            "spaceagent",
+            "lenovo"
+        };
 
         // Startup grace period to ignore LegionCustomTDP slider sync during widget startup
         // The main TDP slider calls SetCustomTDP which syncs all 3 values, so we don't want
         // the widget's stale cached values to override them
         private DateTime startupTime;
         private const int STARTUP_GRACE_PERIOD_MS = 5000; // 5 seconds after manager init
+
+        private enum LegionSpecialButton
+        {
+            QuickMenu,
+            LegionSpace,
+            ShowDesktop,
+            AppSwitch
+        }
+
+        private enum LegionSpecialButtonAction
+        {
+            Disabled = 0,
+            OpenCommonTweaks = 1,
+            OpenGameBar = 2,
+            ShowDesktop = 3,
+            AppSwitch = 4
+        }
 
         // Performance mode debouncing to prevent queue buildup from rapid mode changes
         private System.Threading.Timer performanceModeDebounceTimer;
@@ -150,6 +216,8 @@ namespace XboxGamingBarHelper.Legion
 
         // Desktop controls preset (per-game profile state tracking)
         public readonly LegionDesktopControlsProperty LegionDesktopControls;
+        public readonly LegionConflictProcessesProperty LegionConflictProcesses;
+        public readonly LegionTerminateConflictingSoftwareProperty LegionTerminateConflictingSoftware;
 
         public LegionManager(AppServiceConnection connection) : base(connection)
         {
@@ -177,6 +245,8 @@ namespace XboxGamingBarHelper.Legion
             LegionVibration = new LegionVibrationProperty(vibrationLevel, this);
             LegionPowerLight = new LegionPowerLightProperty(powerLightEnabled, this);
             LegionChargeLimit = new LegionChargeLimitProperty(chargeLimitEnabled, this);
+            LegionConflictProcesses = new LegionConflictProcessesProperty(legionConflictProcesses, this);
+            LegionTerminateConflictingSoftware = new LegionTerminateConflictingSoftwareProperty("", this);
 
             // Initialize controller remapping properties (JSON ButtonMapping format)
             LegionButtonY1 = new LegionButtonY1Property("", this);
@@ -235,6 +305,7 @@ namespace XboxGamingBarHelper.Legion
             }
 
             Logger.Info($"Legion Manager initialized. Legion Go detected: {isLegionGoDetected}");
+            StartSpecialButtonMonitorIfNeeded();
         }
 
         private void DetectLegionGo()
@@ -343,15 +414,14 @@ namespace XboxGamingBarHelper.Legion
 
         /// <summary>
         /// Gets the current TDP values.
-        /// When in Custom mode (255), returns our cached values since WMI returns preset values.
+        /// In Custom mode, refreshes cached values from device before returning them.
         /// Returns (slow/SPL, fast/SPPL, peak/FPPT) or null values if not available.
         /// </summary>
         public (int? slow, int? fast, int? peak) GetCurrentTDPValues()
         {
-            // In Custom mode, return our cached values since WMI GetFeatureValue
-            // returns the preset TDP limits, not the custom values we've applied
             if (performanceMode == 255)
             {
+                RefreshTDPValuesFromDevice();
                 return (customTDPSlow, customTDPFast, customTDPPeak);
             }
 
@@ -1768,6 +1838,8 @@ namespace XboxGamingBarHelper.Legion
                         isLegionGoDetected = true;
                         LegionGoDetected.SetDetected(true);
                         Logger.Info($"Legion Go controller reconnected: {connectResult.Message}");
+                        StartSpecialButtonMonitorIfNeeded();
+                        ScheduleControllerStateReapplyAfterReconnect("controller reconnect");
                     }
                 }
                 catch (Exception ex)
@@ -1776,8 +1848,7 @@ namespace XboxGamingBarHelper.Legion
                 }
             }
 
-            // Rate-limit fan speed refresh to reduce WMI call overhead (every 2 seconds instead of every update)
-            // Note: TDP refresh is disabled to prevent conflicts with user-set values
+            // Rate-limit WMI refreshes to reduce call overhead and avoid fighting recent writes.
             if (isLegionGoDetected && wmiService != null)
             {
                 var now = DateTime.Now;
@@ -1786,7 +1857,773 @@ namespace XboxGamingBarHelper.Legion
                     RefreshFanSpeed();
                     lastFanSpeedRefresh = now;
                 }
+
+                if ((now - lastTdpRefresh).TotalMilliseconds >= TDP_REFRESH_INTERVAL_MS)
+                {
+                    RefreshTDPValuesFromDevice();
+                    lastTdpRefresh = now;
+                }
+
+                if ((now - lastConflictRefresh).TotalMilliseconds >= CONFLICT_REFRESH_INTERVAL_MS)
+                {
+                    RefreshLegionConflictProcesses();
+                    lastConflictRefresh = now;
+                }
             }
+
+            if (isControllerConnected)
+            {
+                StartSpecialButtonMonitorIfNeeded();
+            }
+        }
+
+        private void StartSpecialButtonMonitorIfNeeded()
+        {
+            if (!isLegionGoDetected)
+            {
+                return;
+            }
+
+            lock (specialButtonMonitorLock)
+            {
+                if (specialButtonMonitorTask != null && !specialButtonMonitorTask.IsCompleted)
+                {
+                    return;
+                }
+
+                specialButtonMonitorCancellation?.Cancel();
+                specialButtonMonitorCancellation?.Dispose();
+                specialButtonMonitorCancellation = new CancellationTokenSource();
+                specialButtonMonitorTask = Task.Run(() => SpecialButtonMonitorLoopAsync(specialButtonMonitorCancellation.Token));
+                Logger.Info("Started Legion special-button monitor.");
+            }
+        }
+
+        private async Task SpecialButtonMonitorLoopAsync(CancellationToken cancellationToken)
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                try
+                {
+                    if (specialButtonMonitorController == null)
+                    {
+                        specialButtonMonitorController = new LegionGoController();
+                    }
+
+                    if (!specialButtonMonitorController.IsConnected && !specialButtonMonitorController.Connect())
+                    {
+                        await Task.Delay(1000, cancellationToken);
+                        continue;
+                    }
+
+                    var report = specialButtonMonitorController.ReadResponse(250);
+                    if (TryDecodeSpecialButton(report, out var button) && ShouldHandleSpecialButton(button))
+                    {
+                        await HandleSpecialButtonAsync(button);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Debug($"Legion special-button monitor error: {ex.Message}");
+
+                    try
+                    {
+                        specialButtonMonitorController?.Disconnect();
+                    }
+                    catch
+                    {
+                    }
+
+                    await Task.Delay(1000, cancellationToken);
+                }
+            }
+        }
+
+        private bool TryDecodeSpecialButton(byte[] report, out LegionSpecialButton button)
+        {
+            button = default;
+            if (report == null || report.Length < 6)
+            {
+                return false;
+            }
+
+            if (report[0] != 0x04 || report[1] != 0x00)
+            {
+                return false;
+            }
+
+            // Probe-derived Legion Go 2 signatures:
+            // 04 00 02 06 [03|04] 02 => top OEM button pair
+            // 04 00 04 10 [03|04] 00 => lower OEM button pair
+            if (report[2] == 0x02 && report[3] == 0x06 && report[5] == 0x02)
+            {
+                button = report[4] == 0x04 ? LegionSpecialButton.LegionSpace : LegionSpecialButton.QuickMenu;
+                return true;
+            }
+
+            if (report[2] == 0x04 && report[3] == 0x10)
+            {
+                button = report[4] == 0x04 ? LegionSpecialButton.AppSwitch : LegionSpecialButton.ShowDesktop;
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool ShouldHandleSpecialButton(LegionSpecialButton button)
+        {
+            var now = DateTime.UtcNow;
+            if (specialButtonLastTriggered.TryGetValue(button, out var lastTriggered) &&
+                (now - lastTriggered) < SpecialButtonDebounce)
+            {
+                return false;
+            }
+
+            specialButtonLastTriggered[button] = now;
+            return true;
+        }
+
+        private async Task HandleSpecialButtonAsync(LegionSpecialButton button)
+        {
+            var action = GetDefaultSpecialButtonAction(button);
+            Logger.Info($"Handling Legion special button {button} with action {action}.");
+
+            if (button == LegionSpecialButton.LegionSpace || button == LegionSpecialButton.QuickMenu)
+            {
+                ScheduleConflictCleanupBurst($"{button} special button");
+            }
+
+            switch (action)
+            {
+                case LegionSpecialButtonAction.Disabled:
+                    return;
+                case LegionSpecialButtonAction.OpenCommonTweaks:
+                    await RequestOpenCommonTweaksAsync();
+                    ScheduleCommonTweaksRestoreBurst($"{button} special button");
+                    return;
+                case LegionSpecialButtonAction.OpenGameBar:
+                    XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+G");
+                    return;
+                case LegionSpecialButtonAction.ShowDesktop:
+                    XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+D");
+                    return;
+                case LegionSpecialButtonAction.AppSwitch:
+                    XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Alt+Tab");
+                    return;
+            }
+        }
+
+        private LegionSpecialButtonAction GetDefaultSpecialButtonAction(LegionSpecialButton button)
+        {
+            switch (button)
+            {
+                case LegionSpecialButton.LegionSpace:
+                    return LegionSpecialButtonAction.OpenCommonTweaks;
+                case LegionSpecialButton.ShowDesktop:
+                    return LegionSpecialButtonAction.ShowDesktop;
+                case LegionSpecialButton.AppSwitch:
+                    return LegionSpecialButtonAction.AppSwitch;
+                default:
+                    return LegionSpecialButtonAction.Disabled;
+            }
+        }
+
+        private async Task RequestOpenCommonTweaksAsync()
+        {
+            try
+            {
+                if (Connection == null)
+                {
+                    Logger.Warn("Cannot request CommonTweaks widget restore because the app service connection is null.");
+                    return;
+                }
+
+                var response = await Connection.SendMessageAsync(new ValueSet
+                {
+                    { "OpenCommonTweaks", true }
+                });
+
+                Logger.Info($"Requested CommonTweaks widget restore. AppService response: {response.Status}");
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"Failed to request CommonTweaks widget restore: {ex.Message}");
+            }
+        }
+
+        private void ScheduleConflictCleanupBurst(string reason)
+        {
+            foreach (var delayMs in SpecialButtonConflictCleanupDelaysMs)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        if (delayMs > 0)
+                        {
+                            await Task.Delay(delayMs);
+                        }
+
+                        PerformConflictTermination(disableStartupHooks: delayMs == 0, scheduleControllerReapply: delayMs == 0, reason: $"{reason} +{delayMs}ms");
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warn($"Failed Legion conflict cleanup burst ({reason}, delay {delayMs}ms): {ex.Message}");
+                    }
+                });
+            }
+        }
+
+        private void ScheduleCommonTweaksRestoreBurst(string reason)
+        {
+            foreach (var delayMs in CommonTweaksRestoreDelaysMs)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        if (delayMs > 0)
+                        {
+                            await Task.Delay(delayMs);
+                        }
+
+                        await RequestOpenCommonTweaksAsync();
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warn($"Failed CommonTweaks restore burst ({reason}, delay {delayMs}ms): {ex.Message}");
+                    }
+                });
+            }
+        }
+
+        private void ScheduleControllerStateReapplyAfterReconnect(string reason)
+        {
+            var generation = System.Threading.Interlocked.Increment(ref controllerStateReapplyGeneration);
+            Logger.Info($"Scheduling Legion controller state reapply sequence ({reason}, generation {generation}).");
+
+            foreach (var delayMs in ControllerStateReapplyDelaysMs)
+            {
+                ScheduleControllerStateReapplyAttempt(delayMs, generation, reason);
+            }
+        }
+
+        private void ScheduleControllerStateReapplyAttempt(int delayMs, int generation, string reason)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    if (delayMs > 0)
+                    {
+                        await Task.Delay(delayMs);
+                    }
+
+                    if (generation != controllerStateReapplyGeneration)
+                    {
+                        Logger.Debug($"Skipping stale Legion controller state reapply ({reason}, generation {generation}, delay {delayMs}ms).");
+                        return;
+                    }
+
+                    if (!isControllerConnected)
+                    {
+                        Logger.Debug($"Skipping Legion controller state reapply because controller is disconnected ({reason}, delay {delayMs}ms).");
+                        return;
+                    }
+
+                    var conflicts = legionConflictProcesses?.Trim() ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(conflicts))
+                    {
+                        Logger.Warn($"Reapplying controller state while Legion conflicts are still detected ({reason}, delay {delayMs}ms): {conflicts}");
+                    }
+
+                    ReapplyControllerStateAfterReconnect($"{reason} +{delayMs}ms");
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error($"Error scheduling Legion controller state reapply ({reason}, delay {delayMs}ms): {ex.Message}");
+                }
+            });
+        }
+
+        private void ReapplyControllerStateAfterReconnect(string attempt)
+        {
+            try
+            {
+                Logger.Info($"Reapplying cached Legion controller settings after reconnect ({attempt}).");
+
+                SetTouchpadEnabled(LegionTouchpadEnabled.Value);
+                SetNintendoLayout(LegionNintendoLayout.Value);
+                SetVibrationMode(LegionVibrationMode.Value);
+                SetTouchpadVibration(LegionTouchpadVibration.Value);
+                SetLeftStickDeadzone(LegionLeftStickDeadzone.Value);
+                SetRightStickDeadzone(LegionRightStickDeadzone.Value);
+
+                SetButtonMappingAdvanced(0, ButtonMappingParser.Parse(LegionButtonY1.Value).type, ButtonMappingParser.GetMappingValues(ButtonMappingParser.Parse(LegionButtonY1.Value).type, ButtonMappingParser.Parse(LegionButtonY1.Value).gamepadAction, ButtonMappingParser.Parse(LegionButtonY1.Value).keyboardKeys, ButtonMappingParser.Parse(LegionButtonY1.Value).mouseButton));
+                SetButtonMappingAdvanced(1, ButtonMappingParser.Parse(LegionButtonY2.Value).type, ButtonMappingParser.GetMappingValues(ButtonMappingParser.Parse(LegionButtonY2.Value).type, ButtonMappingParser.Parse(LegionButtonY2.Value).gamepadAction, ButtonMappingParser.Parse(LegionButtonY2.Value).keyboardKeys, ButtonMappingParser.Parse(LegionButtonY2.Value).mouseButton));
+                SetButtonMappingAdvanced(2, ButtonMappingParser.Parse(LegionButtonY3.Value).type, ButtonMappingParser.GetMappingValues(ButtonMappingParser.Parse(LegionButtonY3.Value).type, ButtonMappingParser.Parse(LegionButtonY3.Value).gamepadAction, ButtonMappingParser.Parse(LegionButtonY3.Value).keyboardKeys, ButtonMappingParser.Parse(LegionButtonY3.Value).mouseButton));
+                SetButtonMappingAdvanced(3, ButtonMappingParser.Parse(LegionButtonM1.Value).type, ButtonMappingParser.GetMappingValues(ButtonMappingParser.Parse(LegionButtonM1.Value).type, ButtonMappingParser.Parse(LegionButtonM1.Value).gamepadAction, ButtonMappingParser.Parse(LegionButtonM1.Value).keyboardKeys, ButtonMappingParser.Parse(LegionButtonM1.Value).mouseButton));
+                SetButtonMappingAdvanced(4, ButtonMappingParser.Parse(LegionButtonM2.Value).type, ButtonMappingParser.GetMappingValues(ButtonMappingParser.Parse(LegionButtonM2.Value).type, ButtonMappingParser.Parse(LegionButtonM2.Value).gamepadAction, ButtonMappingParser.Parse(LegionButtonM2.Value).keyboardKeys, ButtonMappingParser.Parse(LegionButtonM2.Value).mouseButton));
+                SetButtonMappingAdvanced(5, ButtonMappingParser.Parse(LegionButtonM3.Value).type, ButtonMappingParser.GetMappingValues(ButtonMappingParser.Parse(LegionButtonM3.Value).type, ButtonMappingParser.Parse(LegionButtonM3.Value).gamepadAction, ButtonMappingParser.Parse(LegionButtonM3.Value).keyboardKeys, ButtonMappingParser.Parse(LegionButtonM3.Value).mouseButton));
+
+                SetJoystickAsMouseMode(LegionJoystickAsMouseMode.Value);
+                SetJoystickMouseSens(LegionJoystickMouseSens.Value);
+                ApplyGamepadButtonMappings(LegionGamepadMapping.Value);
+                Logger.Info($"Finished reapplying Legion controller settings after reconnect ({attempt}).");
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"Error reapplying Legion controller settings after reconnect ({attempt}): {ex.Message}");
+            }
+        }
+
+        private void RefreshLegionConflictProcesses()
+        {
+            try
+            {
+                var detected = string.Join(", ", GetConflictingLegionProcesses());
+                if (string.Equals(detected, legionConflictProcesses, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                legionConflictProcesses = detected;
+                LegionConflictProcesses.SetValueSilent(legionConflictProcesses);
+                LegionConflictProcesses.SyncToRemote();
+                Logger.Info($"Legion conflict processes updated: {(string.IsNullOrWhiteSpace(legionConflictProcesses) ? "none" : legionConflictProcesses)}");
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug($"Error refreshing Legion conflict processes: {ex.Message}");
+            }
+        }
+
+        public void TerminateConflictingSoftware()
+        {
+            PerformConflictTermination(disableStartupHooks: true, scheduleControllerReapply: true, reason: "manual conflict termination");
+        }
+
+        private void PerformConflictTermination(bool disableStartupHooks, bool scheduleControllerReapply, string reason)
+        {
+            var candidateProcesses = Process.GetProcesses()
+                .Where(IsLegionConflictProcess)
+                .ToList();
+
+            var terminated = new List<string>();
+
+            foreach (var process in candidateProcesses)
+            {
+                try
+                {
+                    TerminateProcessTree(process);
+                    if (!string.IsNullOrWhiteSpace(process.ProcessName))
+                    {
+                        terminated.Add(process.ProcessName);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warn($"Failed to terminate suspected Legion conflict process {process.ProcessName}: {ex.Message}");
+                }
+            }
+
+            terminated.AddRange(StopMatchingLegionServices(disableStartupHooks));
+            terminated.AddRange(TerminateMatchingProcessNames(KnownLegionConflictImagePatterns));
+            System.Threading.Thread.Sleep(750);
+            terminated.AddRange(TerminateMatchingProcessNames(KnownLegionConflictImagePatterns));
+
+            if (disableStartupHooks)
+            {
+                terminated.AddRange(DisableMatchingLegionStartupHooks());
+            }
+
+            if (terminated.Count > 0)
+            {
+                Logger.Info($"Legion conflict cleanup ({reason}) affected: {string.Join(", ", terminated.Distinct(StringComparer.OrdinalIgnoreCase))}");
+            }
+
+            RefreshLegionConflictProcesses();
+
+            if (scheduleControllerReapply && isControllerConnected)
+            {
+                ScheduleControllerStateReapplyAfterReconnect(reason);
+            }
+        }
+
+        private void TerminateProcessTree(Process process)
+        {
+            if (process == null)
+            {
+                return;
+            }
+
+            var processName = process.ProcessName ?? string.Empty;
+            var pid = -1;
+
+            try
+            {
+                pid = process.Id;
+            }
+            catch
+            {
+                // Ignore and fall back to process.Kill.
+            }
+
+            if (pid > 0)
+            {
+                try
+                {
+                    using var taskkill = Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "taskkill",
+                        Arguments = $"/PID {pid} /T /F",
+                        CreateNoWindow = true,
+                        UseShellExecute = false,
+                        WindowStyle = ProcessWindowStyle.Hidden
+                    });
+
+                    taskkill?.WaitForExit(5000);
+                    Logger.Info($"Issued taskkill for Legion conflict process {processName} (PID {pid}).");
+                    return;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warn($"taskkill failed for Legion conflict process {processName} (PID {pid}): {ex.Message}");
+                }
+            }
+
+            process.Kill();
+            Logger.Info($"Issued direct kill for Legion conflict process {processName}.");
+        }
+
+        private IEnumerable<string> StopMatchingLegionServices(bool disableStartup)
+        {
+            var stopped = new List<string>();
+
+            try
+            {
+                foreach (var service in ServiceController.GetServices())
+                {
+                    try
+                    {
+                        if (!IsLegionConflictService(service))
+                        {
+                            continue;
+                        }
+
+                        if (service.Status == ServiceControllerStatus.Stopped ||
+                            service.Status == ServiceControllerStatus.StopPending)
+                        {
+                            stopped.Add(service.ServiceName);
+                            continue;
+                        }
+
+                        service.Stop();
+                        service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(8));
+                        Logger.Info($"Stopped Legion conflict service {service.ServiceName}.");
+                        stopped.Add(service.ServiceName);
+
+                        if (disableStartup)
+                        {
+                            TryDisableServiceAutoStart(service.ServiceName);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warn($"Failed to stop Legion conflict service {service.ServiceName}: {ex.Message}");
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"Failed to enumerate Legion conflict services: {ex.Message}");
+            }
+
+            return stopped;
+        }
+
+        private void TryDisableServiceAutoStart(string serviceName)
+        {
+            if (string.IsNullOrWhiteSpace(serviceName))
+            {
+                return;
+            }
+
+            try
+            {
+                using var config = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "sc.exe",
+                    Arguments = $"config \"{serviceName}\" start= disabled",
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                });
+
+                config?.WaitForExit(5000);
+                Logger.Info($"Disabled auto-start for Legion conflict service {serviceName}.");
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"Failed to disable auto-start for Legion conflict service {serviceName}: {ex.Message}");
+            }
+        }
+
+        private bool IsLegionConflictService(ServiceController service)
+        {
+            if (service == null)
+            {
+                return false;
+            }
+
+            var serviceName = service.ServiceName ?? string.Empty;
+            var displayName = service.DisplayName ?? string.Empty;
+
+            if (serviceName.IndexOf("CommonTweaks", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                displayName.IndexOf("CommonTweaks", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return false;
+            }
+
+            return serviceName.IndexOf("legion", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   displayName.IndexOf("legion", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   KnownLegionConflictServiceNames.Any(name => string.Equals(serviceName, name, StringComparison.OrdinalIgnoreCase)) ||
+                   serviceName.IndexOf("lsdaemon", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   displayName.IndexOf("Legion Space", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   serviceName.IndexOf("spaceagent", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                   (displayName.IndexOf("Lenovo", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    displayName.IndexOf("Space", StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        private IEnumerable<string> TerminateMatchingProcessNames(params string[] imagePatterns)
+        {
+            var terminated = new List<string>();
+
+            foreach (var pattern in imagePatterns ?? Array.Empty<string>())
+            {
+                if (string.IsNullOrWhiteSpace(pattern))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    using var taskkill = Process.Start(new ProcessStartInfo
+                    {
+                        FileName = "taskkill",
+                        Arguments = $"/IM \"{pattern}\" /T /F",
+                        CreateNoWindow = true,
+                        UseShellExecute = false,
+                        WindowStyle = ProcessWindowStyle.Hidden
+                    });
+
+                    taskkill?.WaitForExit(5000);
+                    terminated.Add(pattern);
+                    Logger.Info($"Issued wildcard taskkill for Legion conflict pattern {pattern}.");
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warn($"Wildcard taskkill failed for Legion conflict pattern {pattern}: {ex.Message}");
+                }
+            }
+
+            return terminated;
+        }
+
+        private IEnumerable<string> DisableMatchingLegionStartupHooks()
+        {
+            var disabled = new List<string>();
+
+            disabled.AddRange(DisableMatchingRegistryRunEntries(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\Run", "HKCU\\Run"));
+            disabled.AddRange(DisableMatchingRegistryRunEntries(Registry.CurrentUser, @"Software\Microsoft\Windows\CurrentVersion\RunOnce", "HKCU\\RunOnce"));
+            disabled.AddRange(DisableMatchingRegistryRunEntries(Registry.LocalMachine, @"Software\Microsoft\Windows\CurrentVersion\Run", "HKLM\\Run"));
+            disabled.AddRange(DisableMatchingRegistryRunEntries(Registry.LocalMachine, @"Software\Microsoft\Windows\CurrentVersion\RunOnce", "HKLM\\RunOnce"));
+            disabled.AddRange(DisableMatchingScheduledTasks());
+
+            return disabled;
+        }
+
+        private IEnumerable<string> DisableMatchingRegistryRunEntries(RegistryKey root, string subKeyPath, string label)
+        {
+            var disabled = new List<string>();
+
+            try
+            {
+                using var runKey = root.OpenSubKey(subKeyPath, writable: true);
+                if (runKey == null)
+                {
+                    return disabled;
+                }
+
+                using var backupRoot = Registry.CurrentUser.CreateSubKey(@"Software\CommonTweaks\DisabledLegionStartup");
+                using var backupKey = backupRoot?.CreateSubKey(label.Replace("\\", "_"));
+
+                foreach (var valueName in runKey.GetValueNames())
+                {
+                    var valueData = runKey.GetValue(valueName)?.ToString() ?? string.Empty;
+                    var haystack = $"{valueName} {valueData}";
+                    if (!ContainsKnownLegionStartupToken(haystack))
+                    {
+                        continue;
+                    }
+
+                    backupKey?.SetValue(valueName, valueData, RegistryValueKind.String);
+                    runKey.DeleteValue(valueName, throwOnMissingValue: false);
+                    disabled.Add($"{label}:{valueName}");
+                    Logger.Info($"Disabled Legion startup entry {label}:{valueName} -> {valueData}");
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"Failed to disable Legion startup entries in {label}: {ex.Message}");
+            }
+
+            return disabled;
+        }
+
+        private IEnumerable<string> DisableMatchingScheduledTasks()
+        {
+            var disabled = new List<string>();
+
+            try
+            {
+                var script = "$tasks = Get-ScheduledTask -ErrorAction SilentlyContinue | Where-Object { " +
+                    "$_.TaskName -match 'Legion|LSLauncher|LSDaemon|Space|Lenovo' -or $_.TaskPath -match 'Legion|Space|Lenovo' }; " +
+                    "foreach ($task in $tasks) { " +
+                    "try { Disable-ScheduledTask -InputObject $task -ErrorAction Stop | Out-Null; " +
+                    "Write-Output ($task.TaskPath + $task.TaskName) } catch { } }";
+
+                using var process = Process.Start(new ProcessStartInfo
+                {
+                    FileName = "powershell",
+                    Arguments = $"-NoProfile -ExecutionPolicy Bypass -Command \"{script}\"",
+                    CreateNoWindow = true,
+                    UseShellExecute = false,
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                });
+
+                if (process == null)
+                {
+                    return disabled;
+                }
+
+                var output = process.StandardOutput.ReadToEnd();
+                var error = process.StandardError.ReadToEnd();
+                process.WaitForExit(10000);
+
+                foreach (var line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    disabled.Add($"Task:{line.Trim()}");
+                }
+
+                if (!string.IsNullOrWhiteSpace(error))
+                {
+                    Logger.Warn($"Scheduled task disable stderr: {error.Trim()}");
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"Failed to disable Legion scheduled tasks: {ex.Message}");
+            }
+
+            return disabled;
+        }
+
+        private bool ContainsKnownLegionStartupToken(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                return false;
+            }
+
+            return KnownLegionStartupTokens.Any(token => value.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
+        private IEnumerable<string> GetConflictingLegionProcesses()
+        {
+            return Process.GetProcesses()
+                .Where(IsLegionConflictProcess)
+                .Select(process => process.ProcessName)
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(name => name, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+
+        private bool IsLegionConflictProcess(Process process)
+        {
+            try
+            {
+                var processName = process.ProcessName ?? string.Empty;
+                if (processName.IndexOf("CommonTweaks", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return false;
+                }
+
+                var lowerProcessName = processName.ToLowerInvariant();
+                if (lowerProcessName.Contains("legion"))
+                {
+                    return true;
+                }
+
+                if (lowerProcessName == "lslauncher" ||
+                    lowerProcessName == "lsdaemon" ||
+                    lowerProcessName == "spaceagent" ||
+                    lowerProcessName == "legionspace")
+                {
+                    return true;
+                }
+
+                string fileDescription = string.Empty;
+                string productName = string.Empty;
+                string companyName = string.Empty;
+                string executablePath = string.Empty;
+
+                try
+                {
+                    executablePath = process.MainModule?.FileName ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(executablePath) && File.Exists(executablePath))
+                    {
+                        var versionInfo = FileVersionInfo.GetVersionInfo(executablePath);
+                        fileDescription = versionInfo.FileDescription ?? string.Empty;
+                        productName = versionInfo.ProductName ?? string.Empty;
+                        companyName = versionInfo.CompanyName ?? string.Empty;
+                    }
+                }
+                catch
+                {
+                    // Access to MainModule often fails for packaged/system processes; ignore and fall back to process name only.
+                }
+
+                if ((productName.IndexOf("Legion Space", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     fileDescription.IndexOf("Legion Space", StringComparison.OrdinalIgnoreCase) >= 0) &&
+                    companyName.IndexOf("Lenovo", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
+
+                if (lowerProcessName.Contains("lenovo") &&
+                    (productName.IndexOf("Legion", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     fileDescription.IndexOf("Legion", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                     executablePath.IndexOf("Legion", StringComparison.OrdinalIgnoreCase) >= 0))
+                {
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug($"Error evaluating Legion conflict process candidate {process.ProcessName}: {ex.Message}");
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -1882,6 +2719,27 @@ namespace XboxGamingBarHelper.Legion
                 catch (Exception ex)
                 {
                     Logger.Error($"Error disposing TDP reapply timer: {ex.Message}");
+                }
+
+                try
+                {
+                    specialButtonMonitorCancellation?.Cancel();
+                    specialButtonMonitorCancellation?.Dispose();
+                    specialButtonMonitorCancellation = null;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error($"Error disposing Legion special-button cancellation source: {ex.Message}");
+                }
+
+                try
+                {
+                    specialButtonMonitorController?.Dispose();
+                    specialButtonMonitorController = null;
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error($"Error disposing Legion special-button monitor controller: {ex.Message}");
                 }
 
                 try

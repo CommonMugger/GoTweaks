@@ -5,6 +5,7 @@ using Windows.ApplicationModel;
 using Windows.ApplicationModel.Activation;
 using Windows.ApplicationModel.AppService;
 using Windows.ApplicationModel.Background;
+using Windows.Foundation.Collections;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Navigation;
@@ -159,9 +160,45 @@ namespace XboxGamingBar
 
         private void Connection_RequestReceived(AppServiceConnection sender, AppServiceRequestReceivedEventArgs args)
         {
+            if (TryHandleAppLevelRequest(args.Request.Message))
+            {
+                return;
+            }
+
             // Relay the request to all subscribed page instances
             Logger.Info("App.Connection_RequestReceived - relaying to subscribed page instances.");
             AppServiceRequestReceived?.Invoke(sender, args);
+        }
+
+        private bool TryHandleAppLevelRequest(ValueSet message)
+        {
+            if (message == null || !message.ContainsKey("OpenCommonTweaks"))
+            {
+                return false;
+            }
+
+            _ = RestoreCommonTweaksWidgetAsync();
+            return true;
+        }
+
+        private async System.Threading.Tasks.Task RestoreCommonTweaksWidgetAsync()
+        {
+            try
+            {
+                if (gamingXboxGameBarWidget == null)
+                {
+                    Logger.Warn("OpenCommonTweaks requested, but no active Game Bar widget instance is available to restore.");
+                    return;
+                }
+
+                var control = new XboxGameBarWidgetControl(gamingXboxGameBarWidget);
+                await control.RestoreAsync("CommonTweaksWidget");
+                Logger.Info("Requested Game Bar to restore CommonTweaks widget.");
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"Failed to restore CommonTweaks widget: {ex.Message}");
+            }
         }
 
         /// <summary>

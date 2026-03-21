@@ -10,14 +10,14 @@
 
   <Identity
     Name="CommonTweaks.10365195AA1EC"
-    Publisher="CN=632C25E4-B6CB-4B80-A9DB-AAB4012EE37A"
-    Version="0.1.0.0" />
+    Publisher="CN=CommonTweaks Test"
+    Version="0.1.0.1" />
 
   <mp:PhoneIdentity PhoneProductId="c2dd2cd0-7156-428e-b305-d3dd3505b10d" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
     <DisplayName>CommonTweaks</DisplayName>
-    <PublisherDisplayName>Play and Build</PublisherDisplayName>
+    <PublisherDisplayName>CommonTweaks Test</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 

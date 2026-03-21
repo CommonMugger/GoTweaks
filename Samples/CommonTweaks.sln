@@ -14,6 +14,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CommonTweaks.Helper", "Xbox
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CommonTweaks.Contracts", "Shared\CommonTweaks.Contracts.csproj", "{DAB6C52A-B200-4478-925E-FA2E05169C7E}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CommonTweaks.LegionInputProbe", "LegionInputProbe\CommonTweaks.LegionInputProbe.csproj", "{B84EC4A1-3EA9-4F96-9F5A-C39B17AD7A72}"
+EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ADLXCSharpBind", "..\ADLX\Samples\csharp\ADLXCSharpBind\ADLXCSharpBind\ADLXCSharpBind.vcxproj", "{B9106003-FDC7-4318-A4C7-31C40484CD4E}"
 EndProject
 Global
@@ -60,6 +62,14 @@ Global
 		{DAB6C52A-B200-4478-925E-FA2E05169C7E}.Release|x64.Build.0 = Release|Any CPU
 		{DAB6C52A-B200-4478-925E-FA2E05169C7E}.Release|x86.ActiveCfg = Release|Any CPU
 		{DAB6C52A-B200-4478-925E-FA2E05169C7E}.Release|x86.Build.0 = Release|Any CPU
+		{B84EC4A1-3EA9-4F96-9F5A-C39B17AD7A72}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B84EC4A1-3EA9-4F96-9F5A-C39B17AD7A72}.Debug|x64.Build.0 = Debug|Any CPU
+		{B84EC4A1-3EA9-4F96-9F5A-C39B17AD7A72}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B84EC4A1-3EA9-4F96-9F5A-C39B17AD7A72}.Debug|x86.Build.0 = Debug|Any CPU
+		{B84EC4A1-3EA9-4F96-9F5A-C39B17AD7A72}.Release|x64.ActiveCfg = Release|Any CPU
+		{B84EC4A1-3EA9-4F96-9F5A-C39B17AD7A72}.Release|x64.Build.0 = Release|Any CPU
+		{B84EC4A1-3EA9-4F96-9F5A-C39B17AD7A72}.Release|x86.ActiveCfg = Release|Any CPU
+		{B84EC4A1-3EA9-4F96-9F5A-C39B17AD7A72}.Release|x86.Build.0 = Release|Any CPU
 		{B9106003-FDC7-4318-A4C7-31C40484CD4E}.Debug|x64.ActiveCfg = Debug|x64
 		{B9106003-FDC7-4318-A4C7-31C40484CD4E}.Debug|x64.Build.0 = Debug|x64
 		{B9106003-FDC7-4318-A4C7-31C40484CD4E}.Debug|x86.ActiveCfg = Debug|Win32

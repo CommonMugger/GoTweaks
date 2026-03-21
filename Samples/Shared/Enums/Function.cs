@@ -137,6 +137,8 @@
 
         // Legion Go Touchpad Vibration (GLOBAL setting)
         LegionTouchpadVibration,        // bool - on/off toggle for touchpad haptics
+        LegionConflictProcesses,        // string - comma-separated list of Legion software processes that may interfere
+        LegionTerminateConflictingSoftware, // Action: terminate detected Legion software conflicts
 
         // AutoTDP functions
         AutoTDPEnabled,             // bool - enable/disable AutoTDP

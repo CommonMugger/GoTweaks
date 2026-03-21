@@ -337,6 +337,7 @@
                         Padding="8,4"
                         VerticalAlignment="Top"
                         Visibility="Collapsed"
+                        Canvas.ZIndex="100"
                         CornerRadius="0"
                         Margin="0,0,0,0">
                     <TextBlock x:Name="ConnectionStatusText"
@@ -1693,227 +1694,6 @@
                               BringIntoViewOnFocusChange="True">
                     <StackPanel Padding="16,8,16,16">
 
-                        <!-- Manufacturer WMI TDP Card -->
-                        <Border x:Name="ManufacturerWMICard" Style="{StaticResource CardStyle}">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                    <TextBlock Text="Manufacturer WMI TDP" Style="{StaticResource CardTitleStyle}"/>
-                                    <TextBlock x:Name="ManufacturerWMIDescription"
-                                               Text="Use device manufacturer's WMI method for TDP control. Supported: Legion Go / Go 2. Disable to use RyzenAdj (may trigger anti-cheat)."
-                                               Style="{StaticResource CardCaptionStyle}"
-                                               TextWrapping="Wrap"/>
-                                </StackPanel>
-                                <ToggleSwitch x:Name="UseManufacturerWMIToggle"
-                                              Grid.Column="1"
-                                              IsOn="True"
-                                              Style="{StaticResource ModernToggleStyle}"
-                                              XYFocusUp="{x:Bind StickyTDPToggle}"
-                                              XYFocusDown="{x:Bind TDPLimitsExpandButton}"/>
-                            </Grid>
-                        </Border>
-
-                        <!-- Device TDP Limits Card (Collapsible) -->
-                        <Border Style="{StaticResource CardStyle}">
-                            <StackPanel>
-                                <!-- Header with Expand/Collapse -->
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                        <TextBlock Text="Device TDP Limits" Style="{StaticResource CardTitleStyle}"/>
-                                        <TextBlock Text="Configure minimum and maximum TDP for your device"
-                                                   Style="{StaticResource CardCaptionStyle}"
-                                                   TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <ToggleButton x:Name="TDPLimitsExpandButton"
-                                                  Grid.Column="1"
-                                                  IsChecked="False"
-                                                  VerticalAlignment="Center"
-                                                  Background="Transparent"
-                                                  BorderThickness="0"
-                                                  Padding="8,4"
-                                                  Click="TDPLimitsExpandButton_Click">
-                                        <FontIcon x:Name="TDPLimitsExpandIcon" Glyph="&#xE70D;" FontSize="12"/>
-                                    </ToggleButton>
-                                </Grid>
-
-                                <!-- Collapsible Content -->
-                                <StackPanel x:Name="TDPLimitsContent" Visibility="Collapsed" Margin="0,12,0,0">
-                                    <!-- Warning -->
-                                    <Border Background="#3D2A1A" CornerRadius="4" Padding="10" Margin="0,0,0,12">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="&#xE7BA;"
-                                                       Grid.Column="0"
-                                                       FontFamily="Segoe MDL2 Assets"
-                                                       FontSize="16"
-                                                       Foreground="#FFA500"
-                                                       VerticalAlignment="Top"
-                                                       Margin="0,2,8,0"/>
-                                            <TextBlock Grid.Column="1"
-                                                       Text="Increasing TDP beyond your device's thermal limits may cause overheating, throttling, or hardware damage. Only adjust if you understand your device's capabilities."
-                                                       Foreground="#FFB74D"
-                                                       FontSize="12"
-                                                       TextWrapping="Wrap"/>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- Minimum TDP -->
-                                    <Grid Margin="0,0,0,8">
-                                        <TextBlock Text="Minimum TDP"
-                                                   FontSize="14"
-                                                   Foreground="#FFFFFF"
-                                                   VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="TDPLimitsMinValue"
-                                                   Text="4W"
-                                                   FontSize="14"
-                                                   Foreground="#4CAF50"
-                                                   FontWeight="SemiBold"
-                                                   HorizontalAlignment="Right"/>
-                                    </Grid>
-                                    <Slider x:Name="TDPLimitsMinSlider"
-                                            Style="{StaticResource ModernSliderStyle}"
-                                            Minimum="4" Maximum="85"
-                                            TickFrequency="1"
-                                            SnapsTo="Ticks"
-                                            Value="4"
-                                            ValueChanged="TDPLimitsMinSlider_ValueChanged"
-                                            XYFocusUp="{x:Bind TDPLimitsExpandButton}"
-                                            XYFocusDown="{x:Bind TDPLimitsMaxSlider}"/>
-
-                                    <!-- Maximum TDP -->
-                                    <Grid Margin="0,12,0,8">
-                                        <TextBlock Text="Maximum TDP"
-                                                   FontSize="14"
-                                                   Foreground="#FFFFFF"
-                                                   VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="TDPLimitsMaxValue"
-                                                   Text="35W"
-                                                   FontSize="14"
-                                                   Foreground="#4CAF50"
-                                                   FontWeight="SemiBold"
-                                                   HorizontalAlignment="Right"/>
-                                    </Grid>
-                                    <Slider x:Name="TDPLimitsMaxSlider"
-                                            Style="{StaticResource ModernSliderStyle}"
-                                            Minimum="4" Maximum="85"
-                                            TickFrequency="1"
-                                            SnapsTo="Ticks"
-                                            Value="35"
-                                            ValueChanged="TDPLimitsMaxSlider_ValueChanged"
-                                            XYFocusUp="{x:Bind TDPLimitsMinSlider}"
-                                            XYFocusDown="{x:Bind TDPBoostExpandButton}"/>
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-
-                        <!-- TDP Boost Settings Card (Collapsible) -->
-                        <Border Style="{StaticResource CardStyle}">
-                            <StackPanel>
-                                <!-- Header with Expand/Collapse -->
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                        <TextBlock Text="TDP Boost Settings" Style="{StaticResource CardTitleStyle}"/>
-                                        <TextBlock Text="Configure SPPT and FPPT boost values above base TDP"
-                                                   Style="{StaticResource CardCaptionStyle}"
-                                                   TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <ToggleButton x:Name="TDPBoostExpandButton"
-                                                  Grid.Column="1"
-                                                  IsChecked="False"
-                                                  VerticalAlignment="Center"
-                                                  Background="Transparent"
-                                                  BorderThickness="0"
-                                                  Padding="8,4"
-                                                  Click="TDPBoostExpandButton_Click">
-                                        <FontIcon x:Name="TDPBoostExpandIcon" Glyph="&#xE70D;" FontSize="12"/>
-                                    </ToggleButton>
-                                </Grid>
-
-                                <!-- Collapsible Content -->
-                                <StackPanel x:Name="TDPBoostContent" Visibility="Collapsed" Margin="0,12,0,0">
-                                    <!-- Info -->
-                                    <Border Background="#1A2A3D" CornerRadius="4" Padding="10" Margin="0,0,0,12">
-                                        <Grid>
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto"/>
-                                                <ColumnDefinition Width="*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="&#xE946;"
-                                                       Grid.Column="0"
-                                                       FontFamily="Segoe MDL2 Assets"
-                                                       FontSize="16"
-                                                       Foreground="#4CAF50"
-                                                       VerticalAlignment="Top"
-                                                       Margin="0,2,8,0"/>
-                                            <TextBlock Grid.Column="1"
-                                                       Text="When TDP Boost is enabled, SPPT and FPPT will be set to TDP + boost value. This allows short bursts of higher power for better performance."
-                                                       Foreground="#A0D4A0"
-                                                       FontSize="12"
-                                                       TextWrapping="Wrap"/>
-                                        </Grid>
-                                    </Border>
-
-                                    <!-- SPPT Boost -->
-                                    <Grid Margin="0,0,0,8">
-                                        <TextBlock Text="SPPT Boost"
-                                                   FontSize="14"
-                                                   Foreground="#FFFFFF"
-                                                   VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="TDPBoostSPPTValue"
-                                                   Text="1W"
-                                                   FontSize="14"
-                                                   Foreground="#4CAF50"
-                                                   FontWeight="SemiBold"
-                                                   HorizontalAlignment="Right"/>
-                                    </Grid>
-                                    <Slider x:Name="TDPBoostSPPTSlider"
-                                            Style="{StaticResource ModernSliderStyle}"
-                                            Minimum="0" Maximum="10"
-                                            TickFrequency="1"
-                                            SnapsTo="Ticks"
-                                            ValueChanged="TDPBoostSPPTSlider_ValueChanged"
-                                            XYFocusUp="{x:Bind TDPBoostExpandButton}"
-                                            XYFocusDown="{x:Bind TDPBoostFPPTSlider}"/>
-
-                                    <!-- FPPT Boost -->
-                                    <Grid Margin="0,12,0,8">
-                                        <TextBlock Text="FPPT Boost"
-                                                   FontSize="14"
-                                                   Foreground="#FFFFFF"
-                                                   VerticalAlignment="Center"/>
-                                        <TextBlock x:Name="TDPBoostFPPTValue"
-                                                   Text="3W"
-                                                   FontSize="14"
-                                                   Foreground="#4CAF50"
-                                                   FontWeight="SemiBold"
-                                                   HorizontalAlignment="Right"/>
-                                    </Grid>
-                                    <Slider x:Name="TDPBoostFPPTSlider"
-                                            Style="{StaticResource ModernSliderStyle}"
-                                            Minimum="0" Maximum="15"
-                                            TickFrequency="1"
-                                            SnapsTo="Ticks"
-                                            ValueChanged="TDPBoostFPPTSlider_ValueChanged"
-                                            XYFocusUp="{x:Bind TDPBoostSPPTSlider}"
-                                            XYFocusDown="{x:Bind PowerPlanExpandButton}"/>
-                                </StackPanel>
-                            </StackPanel>
-                        </Border>
-
                         <!-- Power Plan Settings Card (Collapsible) -->
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel>
@@ -2289,7 +2069,8 @@
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel>
                                 <TextBlock Text="About" Style="{StaticResource CardTitleStyle}"/>
-                                <TextBlock Text="Version: 0.3.31"
+                                <TextBlock x:Name="AboutVersionText"
+                                           Text="Version: --"
                                            FontSize="14"
                                            Foreground="#A0A0A0"
                                            Margin="0,8,0,0"/>
@@ -2894,6 +2675,220 @@
                               BringIntoViewOnFocusChange="True">
                     <StackPanel Padding="16,8,16,16">
 
+                        <!-- Device & TDP Section Header -->
+                        <TextBlock Text="DEVICE &amp; TDP" Style="{StaticResource SectionHeaderStyle}"/>
+
+                        <!-- Manufacturer WMI TDP Card -->
+                        <Border x:Name="ManufacturerWMICard" Style="{StaticResource CardStyle}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                    <TextBlock Text="Manufacturer WMI TDP" Style="{StaticResource CardTitleStyle}"/>
+                                    <TextBlock x:Name="ManufacturerWMIDescription"
+                                               Text="Use device manufacturer's WMI method for TDP control. Supported: Legion Go / Go 2. Disable to use RyzenAdj (may trigger anti-cheat)."
+                                               Style="{StaticResource CardCaptionStyle}"
+                                               TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <ToggleSwitch x:Name="UseManufacturerWMIToggle"
+                                              Grid.Column="1"
+                                              IsOn="True"
+                                              Style="{StaticResource ModernToggleStyle}"
+                                              XYFocusUp="{x:Bind LegionNavItem}"
+                                              XYFocusDown="{x:Bind TDPLimitsExpandButton}"/>
+                            </Grid>
+                        </Border>
+
+                        <!-- Device TDP Limits Card (Collapsible) -->
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="Device TDP Limits" Style="{StaticResource CardTitleStyle}"/>
+                                        <TextBlock Text="Configure minimum and maximum TDP for your device"
+                                                   Style="{StaticResource CardCaptionStyle}"
+                                                   TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <ToggleButton x:Name="TDPLimitsExpandButton"
+                                                  Grid.Column="1"
+                                                  IsChecked="False"
+                                                  VerticalAlignment="Center"
+                                                  Background="Transparent"
+                                                  BorderThickness="0"
+                                                  Padding="8,4"
+                                                  Click="TDPLimitsExpandButton_Click">
+                                        <FontIcon x:Name="TDPLimitsExpandIcon" Glyph="&#xE70D;" FontSize="12"/>
+                                    </ToggleButton>
+                                </Grid>
+
+                                <StackPanel x:Name="TDPLimitsContent" Visibility="Collapsed" Margin="0,12,0,0">
+                                    <Border Background="#3D2A1A" CornerRadius="4" Padding="10" Margin="0,0,0,12">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="&#xE7BA;"
+                                                       Grid.Column="0"
+                                                       FontFamily="Segoe MDL2 Assets"
+                                                       FontSize="16"
+                                                       Foreground="#FFA500"
+                                                       VerticalAlignment="Top"
+                                                       Margin="0,2,8,0"/>
+                                            <TextBlock Grid.Column="1"
+                                                       Text="Increasing TDP beyond your device's thermal limits may cause overheating, throttling, or hardware damage. Only adjust if you understand your device's capabilities."
+                                                       Foreground="#FFB74D"
+                                                       FontSize="12"
+                                                       TextWrapping="Wrap"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <TextBlock Text="Minimum TDP"
+                                                   FontSize="14"
+                                                   Foreground="#FFFFFF"
+                                                   VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TDPLimitsMinValue"
+                                                   Text="4W"
+                                                   FontSize="14"
+                                                   Foreground="#4CAF50"
+                                                   FontWeight="SemiBold"
+                                                   HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <Slider x:Name="TDPLimitsMinSlider"
+                                            Style="{StaticResource ModernSliderStyle}"
+                                            Minimum="4" Maximum="85"
+                                            TickFrequency="1"
+                                            SnapsTo="Ticks"
+                                            Value="4"
+                                            ValueChanged="TDPLimitsMinSlider_ValueChanged"
+                                            XYFocusUp="{x:Bind TDPLimitsExpandButton}"
+                                            XYFocusDown="{x:Bind TDPLimitsMaxSlider}"/>
+
+                                    <Grid Margin="0,12,0,8">
+                                        <TextBlock Text="Maximum TDP"
+                                                   FontSize="14"
+                                                   Foreground="#FFFFFF"
+                                                   VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TDPLimitsMaxValue"
+                                                   Text="35W"
+                                                   FontSize="14"
+                                                   Foreground="#4CAF50"
+                                                   FontWeight="SemiBold"
+                                                   HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <Slider x:Name="TDPLimitsMaxSlider"
+                                            Style="{StaticResource ModernSliderStyle}"
+                                            Minimum="4" Maximum="85"
+                                            TickFrequency="1"
+                                            SnapsTo="Ticks"
+                                            Value="35"
+                                            ValueChanged="TDPLimitsMaxSlider_ValueChanged"
+                                            XYFocusUp="{x:Bind TDPLimitsMinSlider}"
+                                            XYFocusDown="{x:Bind TDPBoostExpandButton}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- TDP Boost Settings Card (Collapsible) -->
+                        <Border Style="{StaticResource CardStyle}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                        <TextBlock Text="TDP Boost Settings" Style="{StaticResource CardTitleStyle}"/>
+                                        <TextBlock Text="Configure SPPT and FPPT boost values above base TDP"
+                                                   Style="{StaticResource CardCaptionStyle}"
+                                                   TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <ToggleButton x:Name="TDPBoostExpandButton"
+                                                  Grid.Column="1"
+                                                  IsChecked="False"
+                                                  VerticalAlignment="Center"
+                                                  Background="Transparent"
+                                                  BorderThickness="0"
+                                                  Padding="8,4"
+                                                  Click="TDPBoostExpandButton_Click">
+                                        <FontIcon x:Name="TDPBoostExpandIcon" Glyph="&#xE70D;" FontSize="12"/>
+                                    </ToggleButton>
+                                </Grid>
+
+                                <StackPanel x:Name="TDPBoostContent" Visibility="Collapsed" Margin="0,12,0,0">
+                                    <Border Background="#1A2A3D" CornerRadius="4" Padding="10" Margin="0,0,0,12">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Text="&#xE946;"
+                                                       Grid.Column="0"
+                                                       FontFamily="Segoe MDL2 Assets"
+                                                       FontSize="16"
+                                                       Foreground="#4CAF50"
+                                                       VerticalAlignment="Top"
+                                                       Margin="0,2,8,0"/>
+                                            <TextBlock Grid.Column="1"
+                                                       Text="When TDP Boost is enabled, SPPT and FPPT will be set to TDP + boost value. This allows short bursts of higher power for better performance."
+                                                       Foreground="#A0D4A0"
+                                                       FontSize="12"
+                                                       TextWrapping="Wrap"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <Grid Margin="0,0,0,8">
+                                        <TextBlock Text="SPPT Boost"
+                                                   FontSize="14"
+                                                   Foreground="#FFFFFF"
+                                                   VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TDPBoostSPPTValue"
+                                                   Text="1W"
+                                                   FontSize="14"
+                                                   Foreground="#4CAF50"
+                                                   FontWeight="SemiBold"
+                                                   HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <Slider x:Name="TDPBoostSPPTSlider"
+                                            Style="{StaticResource ModernSliderStyle}"
+                                            Minimum="0" Maximum="10"
+                                            TickFrequency="1"
+                                            SnapsTo="Ticks"
+                                            ValueChanged="TDPBoostSPPTSlider_ValueChanged"
+                                            XYFocusUp="{x:Bind TDPBoostExpandButton}"
+                                            XYFocusDown="{x:Bind TDPBoostFPPTSlider}"/>
+
+                                    <Grid Margin="0,12,0,8">
+                                        <TextBlock Text="FPPT Boost"
+                                                   FontSize="14"
+                                                   Foreground="#FFFFFF"
+                                                   VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="TDPBoostFPPTValue"
+                                                   Text="3W"
+                                                   FontSize="14"
+                                                   Foreground="#4CAF50"
+                                                   FontWeight="SemiBold"
+                                                   HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <Slider x:Name="TDPBoostFPPTSlider"
+                                            Style="{StaticResource ModernSliderStyle}"
+                                            Minimum="0" Maximum="15"
+                                            TickFrequency="1"
+                                            SnapsTo="Ticks"
+                                            ValueChanged="TDPBoostFPPTSlider_ValueChanged"
+                                            XYFocusUp="{x:Bind TDPBoostSPPTSlider}"
+                                            XYFocusDown="{x:Bind TouchpadVibrationExpandToggle}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
                         <!-- Controller Status Card -->
                         <Border Style="{StaticResource CardStyle}">
                             <StackPanel>
@@ -2942,7 +2937,7 @@
                                                       Grid.Column="1"
                                                       Style="{StaticResource ModernToggleStyle}"
                                                       IsOn="True"
-                                                      XYFocusUp="{x:Bind LegionNavItem}"
+                                                      XYFocusUp="{x:Bind TouchpadVibrationExpandToggle}"
                                                       XYFocusDown="{x:Bind LegionVibrationComboBox}"/>
                                     </Grid>
 
@@ -3093,6 +3088,8 @@
                                             <x:String>Up</x:String><x:String>Down</x:String><x:String>Left</x:String><x:String>Right</x:String>
                                             <x:String>LCtrl</x:String><x:String>LShift</x:String><x:String>LAlt</x:String><x:String>LMeta</x:String><x:String>RCtrl</x:String><x:String>RShift</x:String><x:String>RAlt</x:String><x:String>RMeta</x:String>
                                         </ComboBox>
+                                        <Button Content="Desktop" Tag="Y1:ShowDesktop" Margin="8,0,0,0" Click="KeyboardShortcutPreset_Click"/>
+                                        <Button Content="Switch" Tag="Y1:AppSwitch" Margin="8,0,0,0" Click="KeyboardShortcutPreset_Click"/>
                                     </StackPanel>
                                 </StackPanel>
 
@@ -3130,6 +3127,8 @@
                                         <ComboBox x:Name="LegionButtonY2KeyComboBox" Width="100" Style="{StaticResource ModernComboBoxStyle}" SelectedIndex="0">
                                             <x:String>+ Key</x:String><x:String>A</x:String><x:String>B</x:String><x:String>C</x:String><x:String>D</x:String><x:String>E</x:String><x:String>F</x:String><x:String>G</x:String><x:String>H</x:String><x:String>I</x:String><x:String>J</x:String><x:String>K</x:String><x:String>L</x:String><x:String>M</x:String><x:String>N</x:String><x:String>O</x:String><x:String>P</x:String><x:String>Q</x:String><x:String>R</x:String><x:String>S</x:String><x:String>T</x:String><x:String>U</x:String><x:String>V</x:String><x:String>W</x:String><x:String>X</x:String><x:String>Y</x:String><x:String>Z</x:String><x:String>1</x:String><x:String>2</x:String><x:String>3</x:String><x:String>4</x:String><x:String>5</x:String><x:String>6</x:String><x:String>7</x:String><x:String>8</x:String><x:String>9</x:String><x:String>0</x:String><x:String>F1</x:String><x:String>F2</x:String><x:String>F3</x:String><x:String>F4</x:String><x:String>F5</x:String><x:String>F6</x:String><x:String>F7</x:String><x:String>F8</x:String><x:String>F9</x:String><x:String>F10</x:String><x:String>F11</x:String><x:String>F12</x:String><x:String>Enter</x:String><x:String>Esc</x:String><x:String>Space</x:String><x:String>Tab</x:String><x:String>Backspace</x:String><x:String>Up</x:String><x:String>Down</x:String><x:String>Left</x:String><x:String>Right</x:String><x:String>LCtrl</x:String><x:String>LShift</x:String><x:String>LAlt</x:String><x:String>LMeta</x:String><x:String>RCtrl</x:String><x:String>RShift</x:String><x:String>RAlt</x:String><x:String>RMeta</x:String>
                                         </ComboBox>
+                                        <Button Content="Desktop" Tag="Y2:ShowDesktop" Margin="8,0,0,0" Click="KeyboardShortcutPreset_Click"/>
+                                        <Button Content="Switch" Tag="Y2:AppSwitch" Margin="8,0,0,0" Click="KeyboardShortcutPreset_Click"/>
                                     </StackPanel>
                                 </StackPanel>
 
@@ -3167,6 +3166,8 @@
                                         <ComboBox x:Name="LegionButtonY3KeyComboBox" Width="100" Style="{StaticResource ModernComboBoxStyle}" SelectedIndex="0">
                                             <x:String>+ Key</x:String><x:String>A</x:String><x:String>B</x:String><x:String>C</x:String><x:String>D</x:String><x:String>E</x:String><x:String>F</x:String><x:String>G</x:String><x:String>H</x:String><x:String>I</x:String><x:String>J</x:String><x:String>K</x:String><x:String>L</x:String><x:String>M</x:String><x:String>N</x:String><x:String>O</x:String><x:String>P</x:String><x:String>Q</x:String><x:String>R</x:String><x:String>S</x:String><x:String>T</x:String><x:String>U</x:String><x:String>V</x:String><x:String>W</x:String><x:String>X</x:String><x:String>Y</x:String><x:String>Z</x:String><x:String>1</x:String><x:String>2</x:String><x:String>3</x:String><x:String>4</x:String><x:String>5</x:String><x:String>6</x:String><x:String>7</x:String><x:String>8</x:String><x:String>9</x:String><x:String>0</x:String><x:String>F1</x:String><x:String>F2</x:String><x:String>F3</x:String><x:String>F4</x:String><x:String>F5</x:String><x:String>F6</x:String><x:String>F7</x:String><x:String>F8</x:String><x:String>F9</x:String><x:String>F10</x:String><x:String>F11</x:String><x:String>F12</x:String><x:String>Enter</x:String><x:String>Esc</x:String><x:String>Space</x:String><x:String>Tab</x:String><x:String>Backspace</x:String><x:String>Up</x:String><x:String>Down</x:String><x:String>Left</x:String><x:String>Right</x:String><x:String>LCtrl</x:String><x:String>LShift</x:String><x:String>LAlt</x:String><x:String>LMeta</x:String><x:String>RCtrl</x:String><x:String>RShift</x:String><x:String>RAlt</x:String><x:String>RMeta</x:String>
                                         </ComboBox>
+                                        <Button Content="Desktop" Tag="Y3:ShowDesktop" Margin="8,0,0,0" Click="KeyboardShortcutPreset_Click"/>
+                                        <Button Content="Switch" Tag="Y3:AppSwitch" Margin="8,0,0,0" Click="KeyboardShortcutPreset_Click"/>
                                     </StackPanel>
                                 </StackPanel>
 
@@ -3204,6 +3205,8 @@
                                         <ComboBox x:Name="LegionButtonM1KeyComboBox" Width="100" Style="{StaticResource ModernComboBoxStyle}" SelectedIndex="0">
                                             <x:String>+ Key</x:String><x:String>A</x:String><x:String>B</x:String><x:String>C</x:String><x:String>D</x:String><x:String>E</x:String><x:String>F</x:String><x:String>G</x:String><x:String>H</x:String><x:String>I</x:String><x:String>J</x:String><x:String>K</x:String><x:String>L</x:String><x:String>M</x:String><x:String>N</x:String><x:String>O</x:String><x:String>P</x:String><x:String>Q</x:String><x:String>R</x:String><x:String>S</x:String><x:String>T</x:String><x:String>U</x:String><x:String>V</x:String><x:String>W</x:String><x:String>X</x:String><x:String>Y</x:String><x:String>Z</x:String><x:String>1</x:String><x:String>2</x:String><x:String>3</x:String><x:String>4</x:String><x:String>5</x:String><x:String>6</x:String><x:String>7</x:String><x:String>8</x:String><x:String>9</x:String><x:String>0</x:String><x:String>F1</x:String><x:String>F2</x:String><x:String>F3</x:String><x:String>F4</x:String><x:String>F5</x:String><x:String>F6</x:String><x:String>F7</x:String><x:String>F8</x:String><x:String>F9</x:String><x:String>F10</x:String><x:String>F11</x:String><x:String>F12</x:String><x:String>Enter</x:String><x:String>Esc</x:String><x:String>Space</x:String><x:String>Tab</x:String><x:String>Backspace</x:String><x:String>Up</x:String><x:String>Down</x:String><x:String>Left</x:String><x:String>Right</x:String><x:String>LCtrl</x:String><x:String>LShift</x:String><x:String>LAlt</x:String><x:String>LMeta</x:String><x:String>RCtrl</x:String><x:String>RShift</x:String><x:String>RAlt</x:String><x:String>RMeta</x:String>
                                         </ComboBox>
+                                        <Button Content="Desktop" Tag="M1:ShowDesktop" Margin="8,0,0,0" Click="KeyboardShortcutPreset_Click"/>
+                                        <Button Content="Switch" Tag="M1:AppSwitch" Margin="8,0,0,0" Click="KeyboardShortcutPreset_Click"/>
                                     </StackPanel>
                                 </StackPanel>
 
@@ -3241,6 +3244,8 @@
                                         <ComboBox x:Name="LegionButtonM2KeyComboBox" Width="100" Style="{StaticResource ModernComboBoxStyle}" SelectedIndex="0">
                                             <x:String>+ Key</x:String><x:String>A</x:String><x:String>B</x:String><x:String>C</x:String><x:String>D</x:String><x:String>E</x:String><x:String>F</x:String><x:String>G</x:String><x:String>H</x:String><x:String>I</x:String><x:String>J</x:String><x:String>K</x:String><x:String>L</x:String><x:String>M</x:String><x:String>N</x:String><x:String>O</x:String><x:String>P</x:String><x:String>Q</x:String><x:String>R</x:String><x:String>S</x:String><x:String>T</x:String><x:String>U</x:String><x:String>V</x:String><x:String>W</x:String><x:String>X</x:String><x:String>Y</x:String><x:String>Z</x:String><x:String>1</x:String><x:String>2</x:String><x:String>3</x:String><x:String>4</x:String><x:String>5</x:String><x:String>6</x:String><x:String>7</x:String><x:String>8</x:String><x:String>9</x:String><x:String>0</x:String><x:String>F1</x:String><x:String>F2</x:String><x:String>F3</x:String><x:String>F4</x:String><x:String>F5</x:String><x:String>F6</x:String><x:String>F7</x:String><x:String>F8</x:String><x:String>F9</x:String><x:String>F10</x:String><x:String>F11</x:String><x:String>F12</x:String><x:String>Enter</x:String><x:String>Esc</x:String><x:String>Space</x:String><x:String>Tab</x:String><x:String>Backspace</x:String><x:String>Up</x:String><x:String>Down</x:String><x:String>Left</x:String><x:String>Right</x:String><x:String>LCtrl</x:String><x:String>LShift</x:String><x:String>LAlt</x:String><x:String>LMeta</x:String><x:String>RCtrl</x:String><x:String>RShift</x:String><x:String>RAlt</x:String><x:String>RMeta</x:String>
                                         </ComboBox>
+                                        <Button Content="Desktop" Tag="M2:ShowDesktop" Margin="8,0,0,0" Click="KeyboardShortcutPreset_Click"/>
+                                        <Button Content="Switch" Tag="M2:AppSwitch" Margin="8,0,0,0" Click="KeyboardShortcutPreset_Click"/>
                                     </StackPanel>
                                 </StackPanel>
 
@@ -3278,6 +3283,8 @@
                                         <ComboBox x:Name="LegionButtonM3KeyComboBox" Width="100" Style="{StaticResource ModernComboBoxStyle}" SelectedIndex="0">
                                             <x:String>+ Key</x:String><x:String>A</x:String><x:String>B</x:String><x:String>C</x:String><x:String>D</x:String><x:String>E</x:String><x:String>F</x:String><x:String>G</x:String><x:String>H</x:String><x:String>I</x:String><x:String>J</x:String><x:String>K</x:String><x:String>L</x:String><x:String>M</x:String><x:String>N</x:String><x:String>O</x:String><x:String>P</x:String><x:String>Q</x:String><x:String>R</x:String><x:String>S</x:String><x:String>T</x:String><x:String>U</x:String><x:String>V</x:String><x:String>W</x:String><x:String>X</x:String><x:String>Y</x:String><x:String>Z</x:String><x:String>1</x:String><x:String>2</x:String><x:String>3</x:String><x:String>4</x:String><x:String>5</x:String><x:String>6</x:String><x:String>7</x:String><x:String>8</x:String><x:String>9</x:String><x:String>0</x:String><x:String>F1</x:String><x:String>F2</x:String><x:String>F3</x:String><x:String>F4</x:String><x:String>F5</x:String><x:String>F6</x:String><x:String>F7</x:String><x:String>F8</x:String><x:String>F9</x:String><x:String>F10</x:String><x:String>F11</x:String><x:String>F12</x:String><x:String>Enter</x:String><x:String>Esc</x:String><x:String>Space</x:String><x:String>Tab</x:String><x:String>Backspace</x:String><x:String>Up</x:String><x:String>Down</x:String><x:String>Left</x:String><x:String>Right</x:String><x:String>LCtrl</x:String><x:String>LShift</x:String><x:String>LAlt</x:String><x:String>LMeta</x:String><x:String>RCtrl</x:String><x:String>RShift</x:String><x:String>RAlt</x:String><x:String>RMeta</x:String>
                                         </ComboBox>
+                                        <Button Content="Desktop" Tag="M3:ShowDesktop" Margin="8,0,0,0" Click="KeyboardShortcutPreset_Click"/>
+                                        <Button Content="Switch" Tag="M3:AppSwitch" Margin="8,0,0,0" Click="KeyboardShortcutPreset_Click"/>
                                     </StackPanel>
                                 </StackPanel>
 
@@ -3356,6 +3363,8 @@
                                         <ComboBox x:Name="LegionGamepadKeyComboBox" Width="100" Style="{StaticResource ModernComboBoxStyle}" SelectedIndex="0">
                                             <x:String>+ Key</x:String><x:String>A</x:String><x:String>B</x:String><x:String>C</x:String><x:String>D</x:String><x:String>E</x:String><x:String>F</x:String><x:String>G</x:String><x:String>H</x:String><x:String>I</x:String><x:String>J</x:String><x:String>K</x:String><x:String>L</x:String><x:String>M</x:String><x:String>N</x:String><x:String>O</x:String><x:String>P</x:String><x:String>Q</x:String><x:String>R</x:String><x:String>S</x:String><x:String>T</x:String><x:String>U</x:String><x:String>V</x:String><x:String>W</x:String><x:String>X</x:String><x:String>Y</x:String><x:String>Z</x:String><x:String>1</x:String><x:String>2</x:String><x:String>3</x:String><x:String>4</x:String><x:String>5</x:String><x:String>6</x:String><x:String>7</x:String><x:String>8</x:String><x:String>9</x:String><x:String>0</x:String><x:String>F1</x:String><x:String>F2</x:String><x:String>F3</x:String><x:String>F4</x:String><x:String>F5</x:String><x:String>F6</x:String><x:String>F7</x:String><x:String>F8</x:String><x:String>F9</x:String><x:String>F10</x:String><x:String>F11</x:String><x:String>F12</x:String><x:String>Enter</x:String><x:String>Esc</x:String><x:String>Space</x:String><x:String>Tab</x:String><x:String>Backspace</x:String><x:String>Up</x:String><x:String>Down</x:String><x:String>Left</x:String><x:String>Right</x:String><x:String>LCtrl</x:String><x:String>LShift</x:String><x:String>LAlt</x:String><x:String>LMeta</x:String><x:String>RCtrl</x:String><x:String>RShift</x:String><x:String>RAlt</x:String><x:String>RMeta</x:String>
                                         </ComboBox>
+                                        <Button Content="Desktop" Tag="ShowDesktop" Margin="8,0,0,0" Click="GamepadKeyboardShortcutPreset_Click"/>
+                                        <Button Content="Switch" Tag="AppSwitch" Margin="8,0,0,0" Click="GamepadKeyboardShortcutPreset_Click"/>
                                     </StackPanel>
                                 </StackPanel>
                                 </StackPanel>

@@ -16,6 +16,8 @@ using Windows.ApplicationModel.Background;
 using Windows.Foundation;
 using Windows.Foundation.Metadata;
 using Windows.UI.Core;
+using Windows.UI.Xaml.Automation.Peers;
+using Windows.UI.Xaml.Automation.Provider;
 using Windows.UI.Xaml;
 using Windows.UI.Xaml.Controls;
 using Windows.UI.Xaml.Controls.Primitives;
@@ -493,6 +495,8 @@ namespace XboxGamingBar
         private readonly LegionVibrationProperty legionVibration;
         private readonly LegionPowerLightProperty legionPowerLight;
         private readonly LegionChargeLimitProperty legionChargeLimit;
+        private readonly LegionConflictProcessesProperty legionConflictProcesses;
+        private readonly LegionTerminateConflictingSoftwareProperty legionTerminateConflictingSoftware;
 
         // Legion controller remapping properties
         private readonly LegionButtonY1Property legionButtonY1;
@@ -565,6 +569,9 @@ namespace XboxGamingBar
         private DispatcherTimer fpsLimitDebounceTimer;
         private int fpsLimitPendingValue;
         private const int FPS_LIMIT_DEBOUNCE_MS = 300;
+        private bool isAutoFocusingContent = false;
+        private bool isLegionConflictDialogOpen = false;
+        private string lastLegionConflictPrompt = "";
 
         // Profile management
         private PerformanceProfile globalProfile = new PerformanceProfile();
@@ -726,6 +733,8 @@ namespace XboxGamingBar
         }
 
         private readonly WidgetProperties properties;
+        private readonly HashSet<ComboBox> registeredControllerComboBoxes = new HashSet<ComboBox>();
+        private ComboBox lastFocusedComboBox = null;
 
         public event PropertyChangedEventHandler PropertyChanged;
 
@@ -749,6 +758,7 @@ namespace XboxGamingBar
 
             // Register for LT/RT tab navigation (PreviewKeyDown to intercept before scrolling)
             this.PreviewKeyDown += GamingWidget_PreviewKeyDown;
+            RegisterControllerHandlersForComboBoxes(this);
 
             tdp = new TDPProperty(4, TDPSlider, this);
             currentTdp = new CurrentTDPProperty(CurrentTDPValueText, this);
@@ -845,6 +855,9 @@ namespace XboxGamingBar
             legionVibration = new LegionVibrationProperty(LegionVibrationComboBox, this);
             legionPowerLight = new LegionPowerLightProperty(LegionPowerLightToggle, this);
             legionChargeLimit = new LegionChargeLimitProperty(LegionChargeLimitToggle, this);
+            legionConflictProcesses = new LegionConflictProcessesProperty(this);
+            legionTerminateConflictingSoftware = new LegionTerminateConflictingSoftwareProperty();
+            legionConflictProcesses.SetCallback(_ => { var ignoredTask = ShowLegionConflictWarningIfNeededAsync(); });
 
             // Controller remapping properties (not auto-bound, use SendMapping())
             legionButtonY1 = new LegionButtonY1Property(LegionButtonY1ComboBox, this);
@@ -1005,6 +1018,8 @@ namespace XboxGamingBar
                 legionVibration,
                 legionPowerLight,
                 legionChargeLimit,
+                legionConflictProcesses,
+                legionTerminateConflictingSoftware,
                 useManufacturerWMI,
                 autoTDPEnabled,
                 autoTDPTargetFPS,
@@ -1025,6 +1040,18 @@ namespace XboxGamingBar
 
             // Register card focus handlers for all interactive controls
             RegisterCardFocusHandlers();
+            UpdateDisplayedVersion();
+        }
+
+        private void UpdateDisplayedVersion()
+        {
+            if (AboutVersionText == null)
+            {
+                return;
+            }
+
+            var version = Package.Current.Id.Version;
+            AboutVersionText.Text = $"Version: {version.Major}.{version.Minor}.{version.Build}.{version.Revision}";
         }
 
         // Track the currently focused card
@@ -1285,11 +1312,23 @@ namespace XboxGamingBar
 
         private void Control_GotFocus(object sender, RoutedEventArgs e)
         {
+            if (sender is ComboBox comboBox)
+            {
+                lastFocusedComboBox = comboBox;
+            }
+
             // Card focus highlighting disabled - only controls show focus visuals
         }
 
         private void Control_LostFocus(object sender, RoutedEventArgs e)
         {
+            if (sender is ComboBox comboBox &&
+                ReferenceEquals(lastFocusedComboBox, comboBox) &&
+                !comboBox.IsDropDownOpen)
+            {
+                lastFocusedComboBox = null;
+            }
+
             // Don't clear immediately - let GotFocus of next control handle it
             // This prevents flicker when focus moves between controls in same card
         }
@@ -1302,6 +1341,11 @@ namespace XboxGamingBar
 
         private void StandaloneControl_GotFocus(object sender, RoutedEventArgs e)
         {
+            if (sender is ComboBox comboBox)
+            {
+                lastFocusedComboBox = comboBox;
+            }
+
             // Clear card highlight when standalone controls (not in cards) get focus
             ClearCardFocus();
         }
@@ -1337,6 +1381,8 @@ namespace XboxGamingBar
             {
                 MainNavigationView.SelectedItem = MainNavigationView.MenuItems[0];
             }
+
+            ScheduleFocusIntoCurrentSection();
 
             // Load profile customization settings
             LoadProfileCustomizationSettings();
@@ -2244,11 +2290,15 @@ namespace XboxGamingBar
                     return;
                 }
 
+                // Legion Go hardware changes made outside CommonTweaks can leave the currentTdp
+                // readback stale or delayed, so always force a periodic reapply on Legion devices.
+                bool forceReapplyForLegion = legionGoDetected?.Value == true;
+
                 // Smart check: Only reapply if current hardware TDP differs from target.
                 // Support both RyzenAdj format ("STAPM:21W FAST:21W SLOW:21W")
                 // and Legion WMI format ("SPL:21W SPPL:25W FPPT:28W").
                 int currentStapmLimit = -1;
-                if (currentTdp != null && !string.IsNullOrEmpty(currentTdp.Value))
+                if (!forceReapplyForLegion && currentTdp != null && !string.IsNullOrEmpty(currentTdp.Value))
                 {
                     var parts = currentTdp.Value.Split(' ');
                     foreach (var part in parts)
@@ -2271,14 +2321,21 @@ namespace XboxGamingBar
                 }
 
                 // Check if hardware TDP matches our target
-                if (currentStapmLimit == (int)targetTDPLimit)
+                if (!forceReapplyForLegion && currentStapmLimit == (int)targetTDPLimit)
                 {
                     Logger.Info($"Sticky TDP: Hardware STAPM limit ({currentStapmLimit}W) matches target ({targetTDPLimit}W), no action needed.");
                     return;
                 }
 
                 // Hardware TDP differs from target - need to reapply
-                Logger.Info($"Sticky TDP: Hardware STAPM limit ({currentStapmLimit}W) differs from target ({targetTDPLimit}W), reapplying...");
+                if (forceReapplyForLegion)
+                {
+                    Logger.Info($"Sticky TDP: Legion forced reapply for target {targetTDPLimit}W.");
+                }
+                else
+                {
+                    Logger.Info($"Sticky TDP: Hardware STAPM limit ({currentStapmLimit}W) differs from target ({targetTDPLimit}W), reapplying...");
+                }
 
                 // Set flag to prevent slider UI flicker during reapply
                 isStickyTDPReapplying = true;
@@ -6149,6 +6206,66 @@ namespace XboxGamingBar
             keyCombo.SelectedIndex = 0;
         }
 
+        private List<int> GetKeyboardShortcutPresetKeys(string preset)
+        {
+            switch (preset)
+            {
+                case "ShowDesktop":
+                    return new List<int> { 0xE3, 0x07 }; // Left Meta + D
+                case "AppSwitch":
+                    return new List<int> { 0xE2, 0x2B }; // Left Alt + Tab
+                default:
+                    return new List<int>();
+            }
+        }
+
+        private void KeyboardShortcutPreset_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(sender is FrameworkElement element) || !(element.Tag is string tag) || string.IsNullOrWhiteSpace(tag))
+            {
+                return;
+            }
+
+            var parts = tag.Split(':');
+            if (parts.Length != 2)
+            {
+                return;
+            }
+
+            ApplyKeyboardShortcutPresetToButton(parts[0], parts[1]);
+        }
+
+        private void ApplyKeyboardShortcutPresetToButton(string buttonName, string preset)
+        {
+            var keys = GetKeyboardShortcutPresetKeys(preset);
+            if (keys.Count == 0)
+            {
+                return;
+            }
+
+            var typeCombo = FindName($"LegionButton{buttonName}TypeComboBox") as ComboBox;
+            var keyCombo = FindName($"LegionButton{buttonName}KeyComboBox") as ComboBox;
+
+            if (typeCombo != null)
+            {
+                typeCombo.SelectedIndex = 1;
+            }
+
+            SetStoredKeyboardKeys(buttonName, keys);
+            UpdateKeyboardKeyTags(buttonName, keys);
+            OnButtonTypeChanged(buttonName);
+
+            if (keyCombo != null)
+            {
+                keyCombo.SelectedIndex = 0;
+            }
+
+            if (!isLoadingControllerProfile && !isSwitchingControllerProfile)
+            {
+                ControllerSettingChanged(typeCombo, null);
+            }
+        }
+
         private int GetKeyCodeFromDropdownIndex(int index)
         {
             // Map dropdown index to HID key code
@@ -6951,6 +7068,61 @@ namespace XboxGamingBar
 
             // Reset dropdown to "+ Key"
             LegionGamepadKeyComboBox.SelectedIndex = 0;
+
+            SaveAndSendGamepadMappings();
+        }
+
+        private void GamepadKeyboardShortcutPreset_Click(object sender, RoutedEventArgs e)
+        {
+            if (!(sender is FrameworkElement element) || !(element.Tag is string preset) || string.IsNullOrWhiteSpace(preset))
+            {
+                return;
+            }
+
+            ApplyGamepadKeyboardShortcutPreset(preset);
+        }
+
+        private void ApplyGamepadKeyboardShortcutPreset(string preset)
+        {
+            if (LegionGamepadButtonSelectorComboBox == null || LegionGamepadButtonSelectorComboBox.SelectedIndex < 0)
+            {
+                return;
+            }
+
+            var keys = GetKeyboardShortcutPresetKeys(preset);
+            if (keys.Count == 0)
+            {
+                return;
+            }
+
+            var buttonName = GetGamepadButtonNameFromIndex(LegionGamepadButtonSelectorComboBox.SelectedIndex);
+            if (string.IsNullOrWhiteSpace(buttonName))
+            {
+                return;
+            }
+
+            var mapping = new ButtonMapping
+            {
+                Type = 1,
+                GamepadAction = 0,
+                MouseButton = 0,
+                KeyboardKeys = new List<int>(keys)
+            };
+
+            gamepadButtonMappings[buttonName] = mapping;
+
+            if (LegionGamepadTypeComboBox != null)
+            {
+                LegionGamepadTypeComboBox.SelectedIndex = 1;
+            }
+
+            UpdateGamepadMappingUI(1);
+            UpdateGamepadKeyboardKeyTags(mapping.KeyboardKeys);
+
+            if (LegionGamepadKeyComboBox != null)
+            {
+                LegionGamepadKeyComboBox.SelectedIndex = 0;
+            }
 
             SaveAndSendGamepadMappings();
         }
@@ -8561,11 +8733,15 @@ namespace XboxGamingBar
                         SystemScrollViewer.ChangeView(null, 0, null, true);
                         break;
                 }
+
+                ScheduleFocusIntoCurrentSection();
             }
         }
 
         private void GamingWidget_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
+            var actionElement = (e.OriginalSource as FrameworkElement) ?? (FocusManager.GetFocusedElement() as FrameworkElement);
+
             // Handle LT (Left Trigger) and RT (Right Trigger) for tab navigation
             // Using PreviewKeyDown to intercept before ScrollViewer handles it
             if (e.Key == VirtualKey.GamepadLeftTrigger)
@@ -8587,12 +8763,455 @@ namespace XboxGamingBar
                 // Check if focus is on a NavigationViewItem or within the nav area
                 if (focusedElement != null && IsInNavigationArea(focusedElement))
                 {
-                    // Mark as handled immediately to prevent default XY navigation
                     e.Handled = true;
-
-                    // Use TryMoveFocus to move to the first focusable element downward
-                    FocusManager.TryMoveFocus(FocusNavigationDirection.Down);
+                    FocusFirstControlForSelectedTab();
+                    return;
                 }
+            }
+            else if (e.Key == VirtualKey.GamepadA || e.Key == VirtualKey.Enter || e.Key == VirtualKey.Space)
+            {
+                if (actionElement != null && HandleControllerPrimaryAction(actionElement))
+                {
+                    e.Handled = true;
+                    return;
+                }
+
+                if (TryOpenLastFocusedComboBox())
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
+            else if (e.Key == VirtualKey.GamepadB)
+            {
+                if (actionElement != null && TryCloseComboBox(actionElement))
+                {
+                    e.Handled = true;
+                    return;
+                }
+
+                if (TryCloseLastFocusedComboBox())
+                {
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
+
+        private void RegisterControllerHandlersForComboBoxes(DependencyObject root)
+        {
+            if (root == null)
+            {
+                return;
+            }
+
+            if (root is ComboBox comboBox && registeredControllerComboBoxes.Add(comboBox))
+            {
+                comboBox.PreviewKeyDown += ComboBox_PreviewKeyDown;
+            }
+
+            int childCount = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < childCount; i++)
+            {
+                RegisterControllerHandlersForComboBoxes(VisualTreeHelper.GetChild(root, i));
+            }
+        }
+
+        private void ComboBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            if (!(sender is ComboBox comboBox))
+            {
+                return;
+            }
+
+            if (e.Key == VirtualKey.GamepadA || e.Key == VirtualKey.Enter || e.Key == VirtualKey.Space)
+            {
+                lastFocusedComboBox = comboBox;
+                if (!comboBox.IsDropDownOpen)
+                {
+                    comboBox.IsDropDownOpen = true;
+                    e.Handled = true;
+                }
+
+                return;
+            }
+
+            if (e.Key == VirtualKey.GamepadB && comboBox.IsDropDownOpen)
+            {
+                lastFocusedComboBox = comboBox;
+                comboBox.IsDropDownOpen = false;
+                e.Handled = true;
+            }
+        }
+
+        private void ScheduleFocusIntoCurrentSection()
+        {
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            {
+                if (!isUnloading)
+                {
+                    FocusFirstControlForSelectedTab();
+                }
+            });
+        }
+
+        private void FocusFirstControlForSelectedTab()
+        {
+            if (isAutoFocusingContent)
+            {
+                return;
+            }
+
+            var focusedElement = FocusManager.GetFocusedElement() as FrameworkElement;
+            var root = GetCurrentSectionRoot();
+            if (root == null)
+            {
+                return;
+            }
+
+            if (focusedElement != null &&
+                !IsInNavigationArea(focusedElement) &&
+                IsDescendantOf(root, focusedElement) &&
+                focusedElement.Visibility == Visibility.Visible)
+            {
+                return;
+            }
+
+            var firstControl = FindFirstFocusableControl(root);
+            if (firstControl == null)
+            {
+                return;
+            }
+
+            isAutoFocusingContent = true;
+            try
+            {
+                firstControl.Focus(FocusState.Programmatic);
+            }
+            finally
+            {
+                isAutoFocusingContent = false;
+            }
+        }
+
+        private FrameworkElement GetCurrentSectionRoot()
+        {
+            var selectedTag = (MainNavigationView.SelectedItem as NavigationViewItem)?.Tag?.ToString() ?? "";
+            switch (selectedTag)
+            {
+                case "Quick":
+                    return QuickSettingsScrollViewer;
+                case "Performance":
+                    return PerformanceScrollViewer;
+                case "Game":
+                    return GameScrollViewer;
+                case "AMD":
+                    return AMDScrollViewer;
+                case "Scaling":
+                    return ScalingScrollViewer;
+                case "Legion":
+                    return LegionScrollViewer;
+                case "System":
+                    return SystemScrollViewer;
+                default:
+                    return null;
+            }
+        }
+
+        private Control FindFirstFocusableControl(DependencyObject root)
+        {
+            var control = root as Control;
+            if (control != null &&
+                control.Visibility == Visibility.Visible &&
+                control.IsEnabled &&
+                control.IsTabStop &&
+                !(control is ScrollViewer) &&
+                !(control is NavigationView) &&
+                !(control is NavigationViewItem))
+            {
+                return control;
+            }
+
+            int childCount = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < childCount; i++)
+            {
+                var child = VisualTreeHelper.GetChild(root, i);
+                var element = child as FrameworkElement;
+                if (element != null && element.Visibility != Visibility.Visible)
+                {
+                    continue;
+                }
+
+                var result = FindFirstFocusableControl(child);
+                if (result != null)
+                {
+                    return result;
+                }
+            }
+
+            return null;
+        }
+
+        private bool IsDescendantOf(DependencyObject ancestor, DependencyObject element)
+        {
+            var current = element;
+            while (current != null)
+            {
+                if (ReferenceEquals(current, ancestor))
+                {
+                    return true;
+                }
+
+                current = VisualTreeHelper.GetParent(current);
+            }
+
+            return false;
+        }
+
+        private T FindAncestorOrSelf<T>(DependencyObject element) where T : DependencyObject
+        {
+            var current = element;
+            while (current != null)
+            {
+                if (current is T match)
+                {
+                    return match;
+                }
+
+                current = VisualTreeHelper.GetParent(current);
+            }
+
+            return null;
+        }
+
+        private bool TryInvokeElement(Control control)
+        {
+            if (control == null)
+            {
+                return false;
+            }
+
+            var peer = FrameworkElementAutomationPeer.CreatePeerForElement(control);
+            if (peer?.GetPattern(PatternInterface.Invoke) is IInvokeProvider invokeProvider)
+            {
+                invokeProvider.Invoke();
+                return true;
+            }
+
+            if (peer?.GetPattern(PatternInterface.SelectionItem) is ISelectionItemProvider selectionItemProvider)
+            {
+                selectionItemProvider.Select();
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool TryOpenComboBox(ComboBox comboBox)
+        {
+            if (comboBox == null)
+            {
+                return false;
+            }
+
+            comboBox.Focus(FocusState.Programmatic);
+            var peer = FrameworkElementAutomationPeer.CreatePeerForElement(comboBox);
+            if (peer?.GetPattern(PatternInterface.ExpandCollapse) is IExpandCollapseProvider expandCollapseProvider)
+            {
+                try
+                {
+                    expandCollapseProvider.Expand();
+                }
+                catch
+                {
+                    comboBox.IsDropDownOpen = true;
+                }
+            }
+            else
+            {
+                comboBox.IsDropDownOpen = true;
+            }
+
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            {
+                if (!isUnloading)
+                {
+                    comboBox.Focus(FocusState.Programmatic);
+                    var deferredPeer = FrameworkElementAutomationPeer.CreatePeerForElement(comboBox);
+                    if (deferredPeer?.GetPattern(PatternInterface.ExpandCollapse) is IExpandCollapseProvider deferredExpandCollapseProvider)
+                    {
+                        try
+                        {
+                            deferredExpandCollapseProvider.Expand();
+                        }
+                        catch
+                        {
+                            comboBox.IsDropDownOpen = true;
+                        }
+                    }
+                    else
+                    {
+                        comboBox.IsDropDownOpen = true;
+                    }
+                }
+            });
+
+            return true;
+        }
+
+        private bool TryCloseComboBox(FrameworkElement focusedElement)
+        {
+            var comboBox = FindAncestorOrSelf<ComboBox>(focusedElement);
+            if (comboBox == null || !comboBox.IsDropDownOpen)
+            {
+                return false;
+            }
+
+            comboBox.IsDropDownOpen = false;
+            comboBox.Focus(FocusState.Programmatic);
+            return true;
+        }
+
+        private bool TryOpenLastFocusedComboBox()
+        {
+            if (lastFocusedComboBox == null)
+            {
+                return false;
+            }
+
+            if (lastFocusedComboBox.Visibility != Visibility.Visible || !lastFocusedComboBox.IsEnabled)
+            {
+                return false;
+            }
+
+            return TryOpenComboBox(lastFocusedComboBox);
+        }
+
+        private bool TryCloseLastFocusedComboBox()
+        {
+            if (lastFocusedComboBox == null || !lastFocusedComboBox.IsDropDownOpen)
+            {
+                return false;
+            }
+
+            lastFocusedComboBox.IsDropDownOpen = false;
+            lastFocusedComboBox.Focus(FocusState.Programmatic);
+            return true;
+        }
+
+        private bool HandleControllerPrimaryAction(FrameworkElement focusedElement)
+        {
+            var comboBoxItem = FindAncestorOrSelf<ComboBoxItem>(focusedElement);
+            if (comboBoxItem != null)
+            {
+                return TryInvokeElement(comboBoxItem);
+            }
+
+            var comboBox = FindAncestorOrSelf<ComboBox>(focusedElement);
+            if (comboBox != null)
+            {
+                return TryOpenComboBox(comboBox);
+            }
+
+            var toggleSwitch = FindAncestorOrSelf<ToggleSwitch>(focusedElement);
+            if (toggleSwitch != null)
+            {
+                toggleSwitch.IsOn = !toggleSwitch.IsOn;
+                return true;
+            }
+
+            var checkBox = FindAncestorOrSelf<CheckBox>(focusedElement);
+            if (checkBox != null)
+            {
+                checkBox.IsChecked = !(checkBox.IsChecked ?? false);
+                return true;
+            }
+
+            var toggleButton = FindAncestorOrSelf<ToggleButton>(focusedElement);
+            if (toggleButton != null)
+            {
+                var peer = FrameworkElementAutomationPeer.CreatePeerForElement(toggleButton) ?? new ToggleButtonAutomationPeer(toggleButton);
+                if (peer.GetPattern(PatternInterface.Invoke) is IInvokeProvider invokeProvider)
+                {
+                    invokeProvider.Invoke();
+                    return true;
+                }
+
+                toggleButton.IsChecked = !(toggleButton.IsChecked ?? false);
+                return true;
+            }
+
+            var button = FindAncestorOrSelf<Button>(focusedElement);
+            if (button != null)
+            {
+                var peer = FrameworkElementAutomationPeer.CreatePeerForElement(button) ?? new ButtonAutomationPeer(button);
+                if (peer.GetPattern(PatternInterface.Invoke) is IInvokeProvider invokeProvider)
+                {
+                    invokeProvider.Invoke();
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private async void LegionConflictProcesses_PropertyChanged(object sender, PropertyChangedEventArgs e)
+        {
+            await ShowLegionConflictWarningIfNeededAsync();
+        }
+
+        private async Task ShowLegionConflictWarningIfNeededAsync()
+        {
+            if (!legionGoDetected.Value || isLegionConflictDialogOpen)
+            {
+                return;
+            }
+
+            var conflicts = legionConflictProcesses?.Value?.Trim() ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(conflicts))
+            {
+                lastLegionConflictPrompt = string.Empty;
+                return;
+            }
+
+            if (string.Equals(conflicts, lastLegionConflictPrompt, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            if (XamlRoot == null)
+            {
+                return;
+            }
+
+            isLegionConflictDialogOpen = true;
+            lastLegionConflictPrompt = conflicts;
+
+            try
+            {
+                var dialog = new ContentDialog
+                {
+                    XamlRoot = XamlRoot,
+                    Title = "Legion software may interfere",
+                    Content = $"CommonTweaks detected Legion software running: {conflicts}. Legion Space can override or fight device settings while CommonTweaks is active. Close it now?",
+                    PrimaryButtonText = "Close Legion software",
+                    CloseButtonText = "Keep it running",
+                    DefaultButton = ContentDialogButton.Primary
+                };
+
+                var result = await dialog.ShowAsync();
+                if (result == ContentDialogResult.Primary)
+                {
+                    legionTerminateConflictingSoftware.SetValue(DateTime.UtcNow.Ticks.ToString());
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"Failed to show Legion conflict warning: {ex.Message}");
+            }
+            finally
+            {
+                isLegionConflictDialogOpen = false;
             }
         }
 
@@ -8957,6 +9576,7 @@ namespace XboxGamingBar
 
                         await properties.Sync();
                         Logger.Info("Property sync completed.");
+                        await ShowLegionConflictWarningIfNeededAsync();
 
                         // Update FPS Limit controls based on RTSS installed status
                         UpdateFPSLimitControls();
@@ -9297,6 +9917,7 @@ namespace XboxGamingBar
 
                 await properties.Sync();
                 Logger.Info("Property sync completed successfully.");
+                await ShowLegionConflictWarningIfNeededAsync();
 
                 // Register Chill FPS handlers after first sync to prevent crash
                 RegisterChillFPSHandlers();

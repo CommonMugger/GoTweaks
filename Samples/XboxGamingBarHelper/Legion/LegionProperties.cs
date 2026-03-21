@@ -760,4 +760,34 @@ namespace XboxGamingBarHelper.Legion
             // properties, so this property mainly serves as state tracking for the UI toggle
         }
     }
+
+    internal class LegionConflictProcessesProperty : HelperProperty<string, LegionManager>
+    {
+        public LegionConflictProcessesProperty(string initialValue, LegionManager inManager) : base(initialValue ?? "", null, Function.LegionConflictProcesses, inManager)
+        {
+        }
+    }
+
+    internal class LegionTerminateConflictingSoftwareProperty : HelperProperty<string, LegionManager>
+    {
+        private static readonly Logger Logger = LogManager.GetCurrentClassLogger();
+
+        public LegionTerminateConflictingSoftwareProperty(string initialValue, LegionManager inManager) : base(initialValue ?? "", null, Function.LegionTerminateConflictingSoftware, inManager)
+        {
+        }
+
+        protected override void NotifyPropertyChanged(string propertyName = "")
+        {
+            base.NotifyPropertyChanged(propertyName);
+
+            if (string.IsNullOrWhiteSpace(Value))
+            {
+                return;
+            }
+
+            Logger.Info("LegionTerminateConflictingSoftware action triggered.");
+            Manager?.TerminateConflictingSoftware();
+            SetValueSilent(string.Empty);
+        }
+    }
 }

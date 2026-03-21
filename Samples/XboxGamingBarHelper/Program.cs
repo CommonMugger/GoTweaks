@@ -45,6 +45,7 @@ namespace XboxGamingBarHelper
         private static AutoTDPManager autoTDPManager;
         private static List<IManager> Managers;
         private static AppServiceConnectionStatus appServiceConnectionStatus;
+        private static int reconnectInFlight = 0;
 
         public static OnScreenDisplayProperty onScreenDisplay;
         public static List<OnScreenDisplayManager> onScreenDisplayProviders;
@@ -328,6 +329,8 @@ namespace XboxGamingBarHelper
                 legionManager.LegionVibration,
                 legionManager.LegionPowerLight,
                 legionManager.LegionChargeLimit,
+                legionManager.LegionConflictProcesses,
+                legionManager.LegionTerminateConflictingSoftware,
                 legionManager.LegionButtonY1,
                 legionManager.LegionButtonY2,
                 legionManager.LegionButtonY3,
@@ -399,7 +402,7 @@ namespace XboxGamingBarHelper
                     await ConnectToWidget(false);
                 }
 
-                await Task.Delay(1000);
+                await Task.Delay(250);
 
                 foreach (var manager in Managers)
                 {
@@ -775,6 +778,28 @@ namespace XboxGamingBarHelper
             {
                 manager.Connection = connection;
             }
+
+            _ = Task.Run(async () =>
+            {
+                if (Interlocked.Exchange(ref reconnectInFlight, 1) == 1)
+                {
+                    return;
+                }
+
+                try
+                {
+                    Logger.Info("Triggering immediate reconnect attempt after ServiceClosed.");
+                    await ConnectToWidget(false);
+                }
+                catch (Exception ex)
+                {
+                    Logger.Error($"Immediate reconnect attempt failed: {ex.Message}");
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref reconnectInFlight, 0);
+                }
+            });
         }
 
         /// <summary>

@@ -105,6 +105,12 @@ function Write-Err {
     Write-Host "      ERROR: $Message" -ForegroundColor Red
 }
 
+function Write-Section {
+    param([string]$Message)
+    Write-Host ""
+    Write-Host "      $Message" -ForegroundColor Cyan
+}
+
 function Exit-WithPause {
     param([int]$ExitCode = 0)
     Write-Host ""
@@ -269,6 +275,52 @@ function Get-DependencyPackages {
     return $uniquePackages
 }
 
+function Install-DeveloperCertificate {
+    param(
+        [System.IO.FileInfo]$CertificateFile
+    )
+
+    # Validate certificate format first
+    $certVerifyResult = certutil.exe -verify $CertificateFile.FullName 2>&1
+    if ($LASTEXITCODE -ne 0) {
+        throw "Invalid certificate file: $($CertificateFile.Name)"
+    }
+
+    $cert = Get-PfxCertificate -FilePath $CertificateFile.FullName
+
+    $existingMachine = Get-ChildItem -Path "Cert:\LocalMachine\TrustedPeople" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Thumbprint -eq $cert.Thumbprint } |
+        Select-Object -First 1
+    if ($existingMachine) {
+        return "LocalMachine\TrustedPeople"
+    }
+
+    $existingUser = Get-ChildItem -Path "Cert:\CurrentUser\TrustedPeople" -ErrorAction SilentlyContinue |
+        Where-Object { $_.Thumbprint -eq $cert.Thumbprint } |
+        Select-Object -First 1
+    if ($existingUser) {
+        return "CurrentUser\TrustedPeople"
+    }
+
+    $storesToTry = @(
+        "Cert:\LocalMachine\TrustedPeople",
+        "Cert:\CurrentUser\TrustedPeople"
+    )
+
+    $failures = @()
+    foreach ($store in $storesToTry) {
+        try {
+            Import-Certificate -FilePath $CertificateFile.FullName -CertStoreLocation $store -ErrorAction Stop | Out-Null
+            return $store.Replace("Cert:\", "")
+        }
+        catch {
+            $failures += "$store -> $($_.Exception.Message)"
+        }
+    }
+
+    throw "Failed to install certificate. Attempts: $($failures -join '; ')"
+}
+
 #endregion
 
 #region Main Script
@@ -319,6 +371,12 @@ if (-not $MainPackage) {
 }
 Write-Success "Found: $($MainPackage.Name)"
 
+$bundleVersion = $null
+if ($MainPackage.BaseName -match '_(\d+\.\d+\.\d+\.\d+)(_|$)') {
+    $bundleVersion = $Matches[1]
+    Write-Info "Bundle version: $bundleVersion"
+}
+
 # Find certificate (.cer)
 $Certificate = Get-ChildItem -Path $ScriptDir -Filter "*.cer" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($Certificate) {
@@ -357,6 +415,7 @@ if (-not $SkipUninstall) {
     $existingPkg = Get-AppxPackage -Name $PackageName -ErrorAction SilentlyContinue
     if ($existingPkg) {
         Write-Info "Found: $($existingPkg.PackageFullName)"
+        Write-Info "Installed version: $($existingPkg.Version)"
         try {
             # Kill processes again just in case
             Stop-BlockingProcesses -Quiet | Out-Null
@@ -397,44 +456,27 @@ else {
         Write-Success "Package signature already trusted"
     }
     else {
-        # Validate certificate format
-        $certResult = certutil.exe -verify $Certificate.FullName 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            Write-Err "Invalid certificate file: $($Certificate.Name)"
-            Exit-WithPause -ExitCode 1
-        }
-
-        # Check if certificate already in store
         $cert = Get-PfxCertificate -FilePath $Certificate.FullName
-        $existingCert = Get-ChildItem -Path "Cert:\LocalMachine\TrustedPeople" -ErrorAction SilentlyContinue |
-                        Where-Object { $_.Thumbprint -eq $cert.Thumbprint }
 
-        if ($existingCert) {
-            Write-Success "Certificate already in TrustedPeople store"
-        }
-        else {
-            # Prompt for confirmation if not in Force mode
-            if (-not $Force) {
-                Write-Host ""
-                Write-Host "      The package is signed with a developer certificate that needs to be installed." -ForegroundColor Yellow
-                Write-Host "      Certificate: $($cert.Subject)" -ForegroundColor Yellow
-                Write-Host ""
-                $response = Read-Host "      Install certificate to TrustedPeople store? (Y/N)"
-                if ($response -ne 'Y' -and $response -ne 'y') {
-                    Write-Err "Certificate installation cancelled. Cannot proceed."
-                    Exit-WithPause -ExitCode 1
-                }
-            }
-
-            # Install certificate
-            $certResult = certutil.exe -addstore TrustedPeople $Certificate.FullName 2>&1
-            if ($LASTEXITCODE -eq 0) {
-                Write-Success "Certificate installed to TrustedPeople store"
-            }
-            else {
-                Write-Err "Failed to install certificate: $certResult"
+        if (-not $Force) {
+            Write-Host ""
+            Write-Host "      The package is signed with a developer certificate that needs to be installed." -ForegroundColor Yellow
+            Write-Host "      Certificate: $($cert.Subject)" -ForegroundColor Yellow
+            Write-Host ""
+            $response = Read-Host "      Install certificate to TrustedPeople store? (Y/N)"
+            if ($response -ne 'Y' -and $response -ne 'y') {
+                Write-Err "Certificate installation cancelled. Cannot proceed."
                 Exit-WithPause -ExitCode 1
             }
+        }
+
+        try {
+            $installedStore = Install-DeveloperCertificate -CertificateFile $Certificate
+            Write-Success "Certificate trusted in $installedStore"
+        }
+        catch {
+            Write-Err $_.Exception.Message
+            Exit-WithPause -ExitCode 1
         }
     }
 }
