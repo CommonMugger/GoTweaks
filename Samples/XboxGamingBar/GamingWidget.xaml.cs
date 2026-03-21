@@ -9177,6 +9177,16 @@ namespace XboxGamingBar
                 return null;
             }
 
+            if (TryGetButtonRemapperName(visibleComboBoxes, out var localButtonName))
+            {
+                return SelectPreferredComboBox(
+                    visibleComboBoxes,
+                    $"LegionButton{localButtonName}TypeComboBox",
+                    $"LegionButton{localButtonName}ComboBox",
+                    $"LegionButton{localButtonName}MouseComboBox",
+                    $"LegionButton{localButtonName}KeyComboBox");
+            }
+
             if (TryGetButtonRemapperName(element, out var buttonName))
             {
                 return SelectPreferredComboBox(
@@ -9187,7 +9197,7 @@ namespace XboxGamingBar
                     $"LegionButton{buttonName}KeyComboBox");
             }
 
-            if (IsGamepadRemapperContext(element))
+            if (ContainsGamepadRemapperComboBox(visibleComboBoxes) || IsGamepadRemapperContext(element))
             {
                 return SelectPreferredComboBox(
                     visibleComboBoxes,
@@ -9291,6 +9301,49 @@ namespace XboxGamingBar
 
             buttonName = null;
             return false;
+        }
+
+        private bool TryGetButtonRemapperName(IEnumerable<ComboBox> comboBoxes, out string buttonName)
+        {
+            var buttonNames = comboBoxes
+                .Select(comboBox => GetButtonRemapperNameFromComboBoxName(comboBox?.Name))
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Distinct()
+                .ToList();
+
+            if (buttonNames.Count == 1)
+            {
+                buttonName = buttonNames[0];
+                return true;
+            }
+
+            buttonName = null;
+            return false;
+        }
+
+        private string GetButtonRemapperNameFromComboBoxName(string comboBoxName)
+        {
+            if (string.IsNullOrWhiteSpace(comboBoxName))
+            {
+                return null;
+            }
+
+            foreach (var candidate in new[] { "Y1", "Y2", "Y3", "M1", "M2", "M3" })
+            {
+                if (comboBoxName.StartsWith($"LegionButton{candidate}", StringComparison.Ordinal))
+                {
+                    return candidate;
+                }
+            }
+
+            return null;
+        }
+
+        private bool ContainsGamepadRemapperComboBox(IEnumerable<ComboBox> comboBoxes)
+        {
+            return comboBoxes.Any(comboBox =>
+                !string.IsNullOrWhiteSpace(comboBox?.Name) &&
+                comboBox.Name.StartsWith("LegionGamepad", StringComparison.Ordinal));
         }
 
         private bool IsGamepadRemapperContext(FrameworkElement element)
@@ -9880,14 +9933,20 @@ namespace XboxGamingBar
                     return;
                 }
 
+                HandleWidgetReactivated("RestoreFromAppLevelRequestAsync");
                 Window.Current?.Activate();
                 Logger.Info("Called Window.Current.Activate() for CommonTweaks widget restore.");
+                Logger.Info($"Widget state before restore: {GetWidgetRuntimeState()}");
 
                 var control = new XboxGameBarWidgetControl(widget);
 
                 Logger.Info("Calling widget.CenterWindowAsync() before CommonTweaks widget restore.");
                 await widget.CenterWindowAsync();
                 Logger.Info("widget.CenterWindowAsync() completed before restore.");
+
+                Logger.Info("Calling widget.RestoreAsync() for CommonTweaks widget.");
+                await widget.RestoreAsync();
+                Logger.Info($"widget.RestoreAsync() completed. Widget state now: {GetWidgetRuntimeState()}");
 
                 Logger.Info("Calling ActivateAsync for CommonTweaks widget from GamingWidget.");
                 await control.ActivateAsync("CommonTweaksWidget");
@@ -9899,7 +9958,7 @@ namespace XboxGamingBar
 
                 Logger.Info("Calling widget.CenterWindowAsync() after CommonTweaks widget restore.");
                 await widget.CenterWindowAsync();
-                Logger.Info("widget.CenterWindowAsync() completed after restore.");
+                Logger.Info($"widget.CenterWindowAsync() completed after restore. Widget state now: {GetWidgetRuntimeState()}");
             });
         }
 
@@ -9994,9 +10053,15 @@ namespace XboxGamingBar
                 await widget.CenterWindowAsync();
                 Logger.Info("widget.CenterWindowAsync() completed.");
 
-                Logger.Info("Registering widget event handlers (RequestedThemeChanged, SettingsClicked)...");
+                Logger.Info("Registering widget event handlers (RequestedThemeChanged, SettingsClicked, VisibleChanged, WindowStateChanged, GameBarDisplayModeChanged)...");
+                widget.VisibleChanged -= GamingWidget_VisibleChanged;
+                widget.WindowStateChanged -= GamingWidget_WindowStateChanged;
+                widget.GameBarDisplayModeChanged -= GamingWidget_GameBarDisplayModeChanged;
                 widget.RequestedThemeChanged += GamingWidget_RequestedThemeChanged;
                 widget.SettingsClicked += GamingWidget_SettingsClicked;
+                widget.VisibleChanged += GamingWidget_VisibleChanged;
+                widget.WindowStateChanged += GamingWidget_WindowStateChanged;
+                widget.GameBarDisplayModeChanged += GamingWidget_GameBarDisplayModeChanged;
                 Logger.Info("Widget event handlers registered.");
 
                 // Create widget activity if we have a widget but no activity yet
@@ -10242,17 +10307,17 @@ namespace XboxGamingBar
 
         public void GamingWidget_EnteredBackground(object sender, EnteredBackgroundEventArgs e)
         {
-            Logger.Info($"GamingWidget_EnteredBackground called. WidgetActivity is null: {widgetActivity == null}");
+            Logger.Info($"GamingWidget_EnteredBackground called. WidgetActivity is null: {widgetActivity == null}. {GetWidgetRuntimeState()}");
             isForeground.SetValue(false);
         }
 
         public void HandleWidgetReactivated(string reason)
         {
-            Logger.Info($"HandleWidgetReactivated called. Reason={reason}. Widget null={widget == null}, WidgetActivity null={widgetActivity == null}, Dispatcher null={Dispatcher == null}");
+            Logger.Info($"HandleWidgetReactivated called. Reason={reason}. Widget null={widget == null}, WidgetActivity null={widgetActivity == null}, Dispatcher null={Dispatcher == null}. {GetWidgetRuntimeState()}");
 
             void ApplyReactivation()
             {
-                Logger.Info($"Applying widget reactivation. Reason={reason}. Widget null={widget == null}, WidgetActivity null={widgetActivity == null}");
+                Logger.Info($"Applying widget reactivation. Reason={reason}. Widget null={widget == null}, WidgetActivity null={widgetActivity == null}. {GetWidgetRuntimeState()}");
 
                 if (widgetActivity == null)
                 {
@@ -10280,6 +10345,31 @@ namespace XboxGamingBar
             }
 
             _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, ApplyReactivation);
+        }
+
+        private void GamingWidget_VisibleChanged(XboxGameBarWidget sender, object args)
+        {
+            Logger.Info($"GamingWidget_VisibleChanged fired. {GetWidgetRuntimeState()}");
+        }
+
+        private void GamingWidget_WindowStateChanged(XboxGameBarWidget sender, object args)
+        {
+            Logger.Info($"GamingWidget_WindowStateChanged fired. {GetWidgetRuntimeState()}");
+        }
+
+        private void GamingWidget_GameBarDisplayModeChanged(XboxGameBarWidget sender, object args)
+        {
+            Logger.Info($"GamingWidget_GameBarDisplayModeChanged fired. {GetWidgetRuntimeState()}");
+        }
+
+        private string GetWidgetRuntimeState()
+        {
+            if (widget == null)
+            {
+                return "WidgetState=<no widget>";
+            }
+
+            return $"WidgetState: Visible={widget.Visible}, WindowState={widget.WindowState}, DisplayMode={widget.GameBarDisplayMode}";
         }
 
         private async Task CreateWidgetActivity()

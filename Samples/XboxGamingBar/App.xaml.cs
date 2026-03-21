@@ -224,6 +224,7 @@ namespace XboxGamingBar
         {
             try
             {
+                activeWidget.HandleWidgetReactivated("AppService active widget restore request");
                 await activeWidget.RestoreFromAppLevelRequestAsync();
             }
             catch (Exception ex)
