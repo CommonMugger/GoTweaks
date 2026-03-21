@@ -177,7 +177,17 @@ namespace XboxGamingBar
                 return false;
             }
 
-            Logger.Info($"Received OpenCommonTweaks app-level request. Widget null={gamingXboxGameBarWidget == null}, SettingsWidget null={gamingSettingsXboxGameBarWidget == null}");
+            var activeWidget = GetActiveGamingWidget();
+            Logger.Info($"Received OpenCommonTweaks app-level request. Widget null={gamingXboxGameBarWidget == null}, SettingsWidget null={gamingSettingsXboxGameBarWidget == null}, ActiveWidget null={activeWidget == null}");
+
+            if (activeWidget != null)
+            {
+                Logger.Info("Routing OpenCommonTweaks request to active GamingWidget instance.");
+                _ = RestoreActiveWidgetAsync(activeWidget);
+                return true;
+            }
+
+            Logger.Warn("No active GamingWidget instance is registered. Falling back to app-level widget restore path.");
             _ = RestoreCommonTweaksWidgetAsync();
             return true;
         }
@@ -193,6 +203,8 @@ namespace XboxGamingBar
                     return;
                 }
 
+                gamingWidget?.HandleWidgetReactivated("AppService restore request");
+
                 var control = new XboxGameBarWidgetControl(gamingXboxGameBarWidget);
                 Logger.Info("Calling ActivateAsync for CommonTweaks widget.");
                 await control.ActivateAsync("CommonTweaksWidget");
@@ -205,6 +217,20 @@ namespace XboxGamingBar
             catch (Exception ex)
             {
                 Logger.Error($"Failed to restore CommonTweaks widget: {ex}");
+            }
+        }
+
+        private async System.Threading.Tasks.Task RestoreActiveWidgetAsync(GamingWidget activeWidget)
+        {
+            try
+            {
+                await activeWidget.RestoreFromAppLevelRequestAsync();
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"Active GamingWidget restore path failed: {ex}");
+                Logger.Warn("Falling back to app-level widget restore path after active widget restore failure.");
+                await RestoreCommonTweaksWidgetAsync();
             }
         }
 
@@ -298,7 +324,14 @@ namespace XboxGamingBar
                 }
                 else
                 {
-                    // You can perform whatever behavior you need based on the URI payload.
+                    Logger.Info($"Handling repeat widget activation. AppExtensionId={widgetArgs.AppExtensionId}, Uri={widgetArgs.Uri}, Widget null={gamingXboxGameBarWidget == null}, Page null={gamingWidget == null}");
+
+                    Window.Current?.Activate();
+
+                    if (widgetArgs.AppExtensionId == "CommonTweaksWidget")
+                    {
+                        gamingWidget?.HandleWidgetReactivated("Game Bar repeat activation");
+                    }
                 }
             }
         }

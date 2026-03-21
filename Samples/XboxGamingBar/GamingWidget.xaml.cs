@@ -6191,6 +6191,7 @@ namespace XboxGamingBar
             if (!isLoadingControllerProfile && !isSwitchingControllerProfile)
             {
                 ControllerSettingChanged(typeCombo, null);
+                ScheduleFocusToVisibleRemapperControl(typeCombo);
             }
         }
 
@@ -8772,9 +8773,13 @@ namespace XboxGamingBar
 
         private void GamingWidget_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
-            var actionElement = (e.OriginalSource as FrameworkElement) ?? (FocusManager.GetFocusedElement() as FrameworkElement);
-            var contextComboBox = GetComboBoxFromContext(actionElement);
-            bool isComboBoxContext = contextComboBox != null || FindAncestorOrSelf<ComboBoxItem>(actionElement) != null;
+            var originalElement = e.OriginalSource as FrameworkElement;
+            var focusedElement = FocusManager.GetFocusedElement() as FrameworkElement;
+            var actionElement = focusedElement ?? originalElement;
+            var contextComboBox = GetComboBoxFromContext(focusedElement) ?? GetComboBoxFromContext(originalElement);
+            bool isComboBoxContext = contextComboBox != null ||
+                                     FindAncestorOrSelf<ComboBoxItem>(focusedElement) != null ||
+                                     FindAncestorOrSelf<ComboBoxItem>(originalElement) != null;
 
             // Handle LT (Left Trigger) and RT (Right Trigger) for tab navigation
             // Using PreviewKeyDown to intercept before ScrollViewer handles it
@@ -8793,7 +8798,6 @@ namespace XboxGamingBar
             // Handle D-pad down from nav items to focus content area (for overflow menu items)
             else if (e.Key == VirtualKey.GamepadDPadDown)
             {
-                var focusedElement = FocusManager.GetFocusedElement() as FrameworkElement;
                 // Check if focus is on a NavigationViewItem or within the nav area
                 if (focusedElement != null && IsInNavigationArea(focusedElement))
                 {
@@ -8811,6 +8815,7 @@ namespace XboxGamingBar
                         lastFocusedComboBox = contextComboBox;
                     }
 
+                    Logger.Info($"Controller combo open requested. Focused={GetElementDebugName(focusedElement)}, Original={GetElementDebugName(originalElement)}, ContextCombo={GetComboBoxDebugName(lastFocusedComboBox)}");
                     TryOpenLastFocusedComboBox();
                     e.Handled = lastFocusedComboBox != null;
 
@@ -8840,6 +8845,7 @@ namespace XboxGamingBar
 
                     if (lastFocusedComboBox != null)
                     {
+                        Logger.Info($"Controller combo close requested. Focused={GetElementDebugName(focusedElement)}, Original={GetElementDebugName(originalElement)}, ContextCombo={GetComboBoxDebugName(lastFocusedComboBox)}");
                         TryCloseLastFocusedComboBox();
                         e.Handled = true;
                     }
@@ -9123,7 +9129,185 @@ namespace XboxGamingBar
                 return directComboBox;
             }
 
+            return FindComboBoxFromLocalContext(element);
+        }
+
+        private ComboBox FindComboBoxFromLocalContext(FrameworkElement element)
+        {
+            var current = element;
+            while (current != null)
+            {
+                if (current is Page || current is ScrollViewer || current is NavigationView)
+                {
+                    break;
+                }
+
+                var visibleComboBoxes = GetVisibleEnabledComboBoxes(current, 6);
+                if (visibleComboBoxes.Count == 1)
+                {
+                    Logger.Info($"Resolved local combo context to {GetComboBoxDebugName(visibleComboBoxes[0])} from {GetElementDebugName(element)}.");
+                    return visibleComboBoxes[0];
+                }
+
+                if (visibleComboBoxes.Count > 1)
+                {
+                    if (lastFocusedComboBox != null && visibleComboBoxes.Contains(lastFocusedComboBox))
+                    {
+                        return lastFocusedComboBox;
+                    }
+
+                    var remapperComboBox = FindRemapperComboBoxFromLocalContext(current, visibleComboBoxes);
+                    if (remapperComboBox != null)
+                    {
+                        Logger.Info($"Resolved remapper-local combo context to {GetComboBoxDebugName(remapperComboBox)} from {GetElementDebugName(element)}.");
+                        return remapperComboBox;
+                    }
+                }
+
+                current = VisualTreeHelper.GetParent(current) as FrameworkElement;
+            }
+
             return null;
+        }
+
+        private ComboBox FindRemapperComboBoxFromLocalContext(FrameworkElement element, List<ComboBox> visibleComboBoxes)
+        {
+            if (element == null || visibleComboBoxes == null || visibleComboBoxes.Count == 0)
+            {
+                return null;
+            }
+
+            if (TryGetButtonRemapperName(element, out var buttonName))
+            {
+                return SelectPreferredComboBox(
+                    visibleComboBoxes,
+                    $"LegionButton{buttonName}TypeComboBox",
+                    $"LegionButton{buttonName}ComboBox",
+                    $"LegionButton{buttonName}MouseComboBox",
+                    $"LegionButton{buttonName}KeyComboBox");
+            }
+
+            if (IsGamepadRemapperContext(element))
+            {
+                return SelectPreferredComboBox(
+                    visibleComboBoxes,
+                    "LegionGamepadButtonSelectorComboBox",
+                    "LegionGamepadTypeComboBox",
+                    "LegionGamepadActionComboBox",
+                    "LegionGamepadMouseComboBox",
+                    "LegionGamepadKeyComboBox");
+            }
+
+            return null;
+        }
+
+        private List<ComboBox> GetVisibleEnabledComboBoxes(DependencyObject root, int maxCount)
+        {
+            var comboBoxes = new List<ComboBox>();
+            CollectVisibleEnabledComboBoxes(root, comboBoxes, maxCount);
+            return comboBoxes;
+        }
+
+        private void CollectVisibleEnabledComboBoxes(DependencyObject root, List<ComboBox> comboBoxes, int maxCount)
+        {
+            if (root == null || comboBoxes == null || comboBoxes.Count >= maxCount)
+            {
+                return;
+            }
+
+            if (root is ComboBox comboBox &&
+                comboBox.Visibility == Visibility.Visible &&
+                comboBox.IsEnabled)
+            {
+                comboBoxes.Add(comboBox);
+                if (comboBoxes.Count >= maxCount)
+                {
+                    return;
+                }
+            }
+
+            int childCount = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < childCount; i++)
+            {
+                CollectVisibleEnabledComboBoxes(VisualTreeHelper.GetChild(root, i), comboBoxes, maxCount);
+                if (comboBoxes.Count >= maxCount)
+                {
+                    return;
+                }
+            }
+        }
+
+        private ComboBox SelectPreferredComboBox(List<ComboBox> comboBoxes, params string[] preferredNames)
+        {
+            foreach (var preferredName in preferredNames)
+            {
+                var match = comboBoxes.FirstOrDefault(comboBox => string.Equals(comboBox.Name, preferredName, StringComparison.Ordinal));
+                if (match != null)
+                {
+                    return match;
+                }
+            }
+
+            return comboBoxes[0];
+        }
+
+        private string GetComboBoxDebugName(ComboBox comboBox)
+        {
+            if (comboBox == null)
+            {
+                return "<null>";
+            }
+
+            return string.IsNullOrWhiteSpace(comboBox.Name) ? $"<{comboBox.GetType().Name}>" : comboBox.Name;
+        }
+
+        private string GetElementDebugName(FrameworkElement element)
+        {
+            if (element == null)
+            {
+                return "<null>";
+            }
+
+            return string.IsNullOrWhiteSpace(element.Name) ? $"<{element.GetType().Name}>" : element.Name;
+        }
+
+        private bool TryGetButtonRemapperName(FrameworkElement element, out string buttonName)
+        {
+            var current = element;
+            while (current != null)
+            {
+                string currentName = current.Name ?? string.Empty;
+                foreach (var candidate in new[] { "Y1", "Y2", "Y3", "M1", "M2", "M3" })
+                {
+                    if (currentName.StartsWith($"LegionButton{candidate}", StringComparison.Ordinal))
+                    {
+                        buttonName = candidate;
+                        return true;
+                    }
+                }
+
+                current = VisualTreeHelper.GetParent(current) as FrameworkElement;
+            }
+
+            buttonName = null;
+            return false;
+        }
+
+        private bool IsGamepadRemapperContext(FrameworkElement element)
+        {
+            var current = element;
+            while (current != null)
+            {
+                if (!string.IsNullOrWhiteSpace(current.Name) &&
+                    current.Name.StartsWith("LegionGamepad", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+
+                current = VisualTreeHelper.GetParent(current) as FrameworkElement;
+            }
+
+            return false;
         }
 
         private bool TryInvokeElement(Control control)
@@ -9156,6 +9340,7 @@ namespace XboxGamingBar
                 return false;
             }
 
+            Logger.Info($"Trying to open combo box {GetComboBoxDebugName(comboBox)}. DropDownOpen={comboBox.IsDropDownOpen}, SelectedIndex={comboBox.SelectedIndex}");
             comboBox.Focus(FocusState.Programmatic);
             comboBox.UpdateLayout();
             var peer = FrameworkElementAutomationPeer.CreatePeerForElement(comboBox);
@@ -9199,6 +9384,7 @@ namespace XboxGamingBar
                 }
             });
 
+            Logger.Info($"Open requested for combo box {GetComboBoxDebugName(comboBox)}. DropDownOpen={comboBox.IsDropDownOpen}");
             return true;
         }
 
@@ -9288,6 +9474,7 @@ namespace XboxGamingBar
             {
                 gamepadCombo.Focus(FocusState.Programmatic);
                 lastFocusedComboBox = gamepadCombo;
+                Logger.Info($"Focused remapper combo {GetComboBoxDebugName(gamepadCombo)} for button {buttonName}.");
                 return true;
             }
 
@@ -9295,6 +9482,7 @@ namespace XboxGamingBar
             {
                 mouseCombo.Focus(FocusState.Programmatic);
                 lastFocusedComboBox = mouseCombo;
+                Logger.Info($"Focused remapper combo {GetComboBoxDebugName(mouseCombo)} for button {buttonName}.");
                 return true;
             }
 
@@ -9302,6 +9490,7 @@ namespace XboxGamingBar
             {
                 keyCombo.Focus(FocusState.Programmatic);
                 lastFocusedComboBox = keyCombo;
+                Logger.Info($"Focused remapper combo {GetComboBoxDebugName(keyCombo)} for button {buttonName}.");
                 return true;
             }
 
@@ -9316,6 +9505,7 @@ namespace XboxGamingBar
             {
                 LegionGamepadActionComboBox.Focus(FocusState.Programmatic);
                 lastFocusedComboBox = LegionGamepadActionComboBox;
+                Logger.Info($"Focused remapper combo {GetComboBoxDebugName(LegionGamepadActionComboBox)} for gamepad mapping.");
                 return true;
             }
 
@@ -9325,6 +9515,7 @@ namespace XboxGamingBar
             {
                 LegionGamepadMouseComboBox.Focus(FocusState.Programmatic);
                 lastFocusedComboBox = LegionGamepadMouseComboBox;
+                Logger.Info($"Focused remapper combo {GetComboBoxDebugName(LegionGamepadMouseComboBox)} for gamepad mapping.");
                 return true;
             }
 
@@ -9335,6 +9526,7 @@ namespace XboxGamingBar
             {
                 LegionGamepadKeyComboBox.Focus(FocusState.Programmatic);
                 lastFocusedComboBox = LegionGamepadKeyComboBox;
+                Logger.Info($"Focused remapper combo {GetComboBoxDebugName(LegionGamepadKeyComboBox)} for gamepad mapping.");
                 return true;
             }
 
@@ -9674,6 +9866,72 @@ namespace XboxGamingBar
             }
         }
 
+        public async Task RestoreFromAppLevelRequestAsync()
+        {
+            Logger.Info($"RestoreFromAppLevelRequestAsync requested. Widget is null: {widget == null}, WidgetActivity is null: {widgetActivity == null}");
+
+            await RunOnUiThreadAsync(async () =>
+            {
+                Logger.Info($"RestoreFromAppLevelRequestAsync executing on UI thread. Widget is null: {widget == null}, WidgetActivity is null: {widgetActivity == null}");
+
+                if (widget == null)
+                {
+                    Logger.Warn("Cannot restore CommonTweaks widget from GamingWidget because widget is null.");
+                    return;
+                }
+
+                Window.Current?.Activate();
+                Logger.Info("Called Window.Current.Activate() for CommonTweaks widget restore.");
+
+                var control = new XboxGameBarWidgetControl(widget);
+
+                Logger.Info("Calling widget.CenterWindowAsync() before CommonTweaks widget restore.");
+                await widget.CenterWindowAsync();
+                Logger.Info("widget.CenterWindowAsync() completed before restore.");
+
+                Logger.Info("Calling ActivateAsync for CommonTweaks widget from GamingWidget.");
+                await control.ActivateAsync("CommonTweaksWidget");
+                Logger.Info("Requested Game Bar to activate CommonTweaks widget from GamingWidget.");
+
+                Logger.Info("Calling RestoreAsync for CommonTweaks widget from GamingWidget.");
+                await control.RestoreAsync("CommonTweaksWidget");
+                Logger.Info("Requested Game Bar to restore CommonTweaks widget from GamingWidget.");
+
+                Logger.Info("Calling widget.CenterWindowAsync() after CommonTweaks widget restore.");
+                await widget.CenterWindowAsync();
+                Logger.Info("widget.CenterWindowAsync() completed after restore.");
+            });
+        }
+
+        private Task RunOnUiThreadAsync(Func<Task> action)
+        {
+            if (action == null)
+            {
+                return Task.CompletedTask;
+            }
+
+            if (Dispatcher == null || Dispatcher.HasThreadAccess)
+            {
+                return action();
+            }
+
+            var completionSource = new TaskCompletionSource<object>();
+            var ignored = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, async () =>
+            {
+                try
+                {
+                    await action();
+                    completionSource.TrySetResult(null);
+                }
+                catch (Exception ex)
+                {
+                    completionSource.TrySetException(ex);
+                }
+            });
+
+            return completionSource.Task;
+        }
+
         private bool chillFPSHandlersRegistered = false;
 
         private void RegisterChillFPSHandlers()
@@ -9986,6 +10244,42 @@ namespace XboxGamingBar
         {
             Logger.Info($"GamingWidget_EnteredBackground called. WidgetActivity is null: {widgetActivity == null}");
             isForeground.SetValue(false);
+        }
+
+        public void HandleWidgetReactivated(string reason)
+        {
+            Logger.Info($"HandleWidgetReactivated called. Reason={reason}. Widget null={widget == null}, WidgetActivity null={widgetActivity == null}, Dispatcher null={Dispatcher == null}");
+
+            void ApplyReactivation()
+            {
+                Logger.Info($"Applying widget reactivation. Reason={reason}. Widget null={widget == null}, WidgetActivity null={widgetActivity == null}");
+
+                if (widgetActivity == null)
+                {
+                    _ = CreateWidgetActivity();
+                }
+
+                if (widget != null)
+                {
+                    _ = widget.CenterWindowAsync();
+                }
+
+                isForeground.SetValue(true);
+                FocusFirstControlForSelectedTab();
+            }
+
+            if (Dispatcher == null)
+            {
+                return;
+            }
+
+            if (Dispatcher.HasThreadAccess)
+            {
+                ApplyReactivation();
+                return;
+            }
+
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Normal, ApplyReactivation);
         }
 
         private async Task CreateWidgetActivity()
