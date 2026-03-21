@@ -734,6 +734,7 @@ namespace XboxGamingBar
 
         private readonly WidgetProperties properties;
         private readonly HashSet<ComboBox> registeredControllerComboBoxes = new HashSet<ComboBox>();
+        private readonly HashSet<ComboBox> trackedFocusComboBoxes = new HashSet<ComboBox>();
         private ComboBox lastFocusedComboBox = null;
 
         public event PropertyChangedEventHandler PropertyChanged;
@@ -758,7 +759,6 @@ namespace XboxGamingBar
 
             // Register for LT/RT tab navigation (PreviewKeyDown to intercept before scrolling)
             this.PreviewKeyDown += GamingWidget_PreviewKeyDown;
-            RegisterControllerHandlersForComboBoxes(this);
 
             tdp = new TDPProperty(4, TDPSlider, this);
             currentTdp = new CurrentTDPProperty(CurrentTDPValueText, this);
@@ -1375,6 +1375,9 @@ namespace XboxGamingBar
         private void GamingWidget_Loaded(object sender, RoutedEventArgs e)
         {
             Logger.Info($"GamingWidget_Loaded called. Widget is null: {widget == null}, WidgetActivity is null: {widgetActivity == null}, App.Connection is null: {App.Connection == null}");
+
+            RegisterControllerHandlersForComboBoxes(this);
+            RegisterFocusTrackingForComboBoxes(this);
 
             // Set initial navigation selection
             if (MainNavigationView.MenuItems.Count > 0)
@@ -8817,6 +8820,26 @@ namespace XboxGamingBar
             }
         }
 
+        private void RegisterFocusTrackingForComboBoxes(DependencyObject root)
+        {
+            if (root == null)
+            {
+                return;
+            }
+
+            if (root is ComboBox comboBox && trackedFocusComboBoxes.Add(comboBox))
+            {
+                comboBox.GotFocus += Control_GotFocus;
+                comboBox.LostFocus += Control_LostFocus;
+            }
+
+            int childCount = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < childCount; i++)
+            {
+                RegisterFocusTrackingForComboBoxes(VisualTreeHelper.GetChild(root, i));
+            }
+        }
+
         private void ComboBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
             if (!(sender is ComboBox comboBox))
@@ -9165,7 +9188,8 @@ namespace XboxGamingBar
             var comboBox = FindAncestorOrSelf<ComboBox>(focusedElement);
             if (comboBox != null)
             {
-                return TryOpenComboBox(comboBox);
+                lastFocusedComboBox = comboBox;
+                return TryOpenComboBox(comboBox) || TryStepComboBoxSelection(comboBox, 1);
             }
 
             var toggleSwitch = FindAncestorOrSelf<ToggleSwitch>(focusedElement);

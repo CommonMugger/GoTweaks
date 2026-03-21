@@ -72,6 +72,11 @@ $BlockingProcesses = @(
     "GameBarPresenceWriter",
     "XboxGamingBarWidget"
 )
+$GamingConfigRegPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\GamingConfiguration"
+$CommonTweaksRegPath = "HKLM:\SOFTWARE\CommonTweaks"
+$OEMWidgetValueName = "OEMGameBarwidget"
+$OEMWidgetBackupName = "OEMGameBarwidgetBackup"
+$OEMWidgetBackupExistsName = "OEMGameBarwidgetBackupExists"
 
 #region Helper Functions
 
@@ -321,6 +326,40 @@ function Install-DeveloperCertificate {
     throw "Failed to install certificate. Attempts: $($failures -join '; ')"
 }
 
+function Disable-OEMLegionWidget {
+    if (-not (Test-Path $GamingConfigRegPath)) {
+        Write-Info "GamingConfiguration registry key not found; skipping OEM widget suppression"
+        return
+    }
+
+    if (-not (Test-Path $CommonTweaksRegPath)) {
+        New-Item -Path $CommonTweaksRegPath -Force | Out-Null
+    }
+
+    try {
+        $gamingConfigProps = Get-ItemProperty -Path $GamingConfigRegPath -ErrorAction Stop
+    }
+    catch {
+        Write-Warn "Could not read GamingConfiguration registry key: $($_.Exception.Message)"
+        return
+    }
+
+    $existingValue = $gamingConfigProps.$OEMWidgetValueName
+    if ([string]::IsNullOrWhiteSpace($existingValue)) {
+        if (-not (Get-ItemProperty -Path $CommonTweaksRegPath -Name $OEMWidgetBackupExistsName -ErrorAction SilentlyContinue)) {
+            Set-ItemProperty -Path $CommonTweaksRegPath -Name $OEMWidgetBackupExistsName -Value 0 -Type DWord
+        }
+
+        Write-Info "No OEM Game Bar widget registration found"
+        return
+    }
+
+    Set-ItemProperty -Path $CommonTweaksRegPath -Name $OEMWidgetBackupName -Value $existingValue -Type String
+    Set-ItemProperty -Path $CommonTweaksRegPath -Name $OEMWidgetBackupExistsName -Value 1 -Type DWord
+    Remove-ItemProperty -Path $GamingConfigRegPath -Name $OEMWidgetValueName -ErrorAction Stop
+    Write-Success "Disabled Lenovo OEM Game Bar widget registration"
+}
+
 #endregion
 
 #region Main Script
@@ -341,7 +380,7 @@ if (-not $ScriptDir) {
 }
 
 # Phase 1: Check Administrator
-Write-Step -Step 1 -Total 6 -Message "Checking administrator privileges..."
+Write-Step -Step 1 -Total 7 -Message "Checking administrator privileges..."
 
 if (-not (Test-Administrator)) {
     Write-Info "Requesting elevation to Administrator..."
@@ -351,7 +390,7 @@ if (-not (Test-Administrator)) {
 Write-Success "Running as Administrator"
 
 # Phase 2: Locate package files
-Write-Step -Step 2 -Total 6 -Message "Locating package files..."
+Write-Step -Step 2 -Total 7 -Message "Locating package files..."
 
 # Find main package (.msixbundle or .appxbundle)
 $MainPackage = Get-ChildItem -Path $ScriptDir -Filter "*.msixbundle" -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -398,7 +437,7 @@ else {
 }
 
 # Phase 3: Stop blocking processes
-Write-Step -Step 3 -Total 6 -Message "Stopping blocking processes..."
+Write-Step -Step 3 -Total 7 -Message "Stopping blocking processes..."
 
 $killedProcesses = Stop-BlockingProcesses
 if ($killedProcesses.Count -gt 0) {
@@ -408,9 +447,19 @@ else {
     Write-Info "No blocking processes found"
 }
 
-# Phase 4: Uninstall existing package
+# Phase 4: Suppress Lenovo OEM widget registration
+Write-Step -Step 4 -Total 7 -Message "Suppressing Lenovo OEM widget..."
+
+try {
+    Disable-OEMLegionWidget
+}
+catch {
+    Write-Warn "Failed to suppress Lenovo OEM widget registration: $($_.Exception.Message)"
+}
+
+# Phase 5: Uninstall existing package
 if (-not $SkipUninstall) {
-    Write-Step -Step 4 -Total 6 -Message "Removing existing package..."
+    Write-Step -Step 5 -Total 7 -Message "Removing existing package..."
 
     $existingPkg = Get-AppxPackage -Name $PackageName -ErrorAction SilentlyContinue
     if ($existingPkg) {
@@ -436,11 +485,11 @@ if (-not $SkipUninstall) {
     }
 }
 else {
-    Write-Step -Step 4 -Total 6 -Message "Skipping package removal (--SkipUninstall)"
+    Write-Step -Step 5 -Total 7 -Message "Skipping package removal (--SkipUninstall)"
 }
 
-# Phase 5: Install certificate
-Write-Step -Step 5 -Total 6 -Message "Installing certificate..."
+# Phase 6: Install certificate
+Write-Step -Step 6 -Total 7 -Message "Installing certificate..."
 
 if ($SkipCertificate) {
     Write-Info "Skipping certificate installation (--SkipCertificate)"
@@ -481,8 +530,8 @@ else {
     }
 }
 
-# Phase 6: Install package
-Write-Step -Step 6 -Total 6 -Message "Installing main package..."
+# Phase 7: Install package
+Write-Step -Step 7 -Total 7 -Message "Installing main package..."
 
 $maxRetries = 2
 $retryCount = 0
@@ -550,6 +599,7 @@ if ($installedPkg) {
     Write-Host "  Version: $($installedPkg.Version)" -ForegroundColor Gray
     Write-Host ""
     Write-Host "  Press Win+G to open Xbox Game Bar and access the widget." -ForegroundColor Cyan
+    Write-Host "  Run Uninstall.ps1 later if you want to remove CommonTweaks and restore Lenovo's OEM widget." -ForegroundColor Cyan
     Write-Host ""
 }
 else {

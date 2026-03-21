@@ -115,6 +115,7 @@ namespace XboxGamingBarHelper.Legion
         private static readonly TimeSpan SpecialButtonDebounce = TimeSpan.FromMilliseconds(600);
         private static readonly int[] SpecialButtonConflictCleanupDelaysMs = { 0, 600, 1800, 4500 };
         private static readonly int[] CommonTweaksRestoreDelaysMs = { 0, 500, 1500 };
+        private static readonly int[] GameBarOpenDelaysMs = { 0, 400, 1200 };
         private static readonly string[] KnownLegionConflictImagePatterns =
         {
             "Legion*.exe",
@@ -2016,11 +2017,12 @@ namespace XboxGamingBarHelper.Legion
                 case LegionSpecialButtonAction.Disabled:
                     return;
                 case LegionSpecialButtonAction.OpenCommonTweaks:
+                    ScheduleGameBarOpenBurst($"{button} special button");
                     await RequestOpenCommonTweaksAsync();
                     ScheduleCommonTweaksRestoreBurst($"{button} special button");
                     return;
                 case LegionSpecialButtonAction.OpenGameBar:
-                    XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+G");
+                    ScheduleGameBarOpenBurst($"{button} special button");
                     return;
                 case LegionSpecialButtonAction.ShowDesktop:
                     XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+D");
@@ -2107,11 +2109,35 @@ namespace XboxGamingBarHelper.Legion
                             await Task.Delay(delayMs);
                         }
 
+                        XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+G");
                         await RequestOpenCommonTweaksAsync();
                     }
                     catch (Exception ex)
                     {
                         Logger.Warn($"Failed CommonTweaks restore burst ({reason}, delay {delayMs}ms): {ex.Message}");
+                    }
+                });
+            }
+        }
+
+        private void ScheduleGameBarOpenBurst(string reason)
+        {
+            foreach (var delayMs in GameBarOpenDelaysMs)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        if (delayMs > 0)
+                        {
+                            await Task.Delay(delayMs);
+                        }
+
+                        XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+G");
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warn($"Failed Game Bar open burst ({reason}, delay {delayMs}ms): {ex.Message}");
                     }
                 });
             }

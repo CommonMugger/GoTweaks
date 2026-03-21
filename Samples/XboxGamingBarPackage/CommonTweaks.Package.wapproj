@@ -141,7 +141,13 @@
     <ItemGroup>
       <GeneratedInstallScripts Include="$(MSBuildProjectDirectory)\AppPackages\**\Install.ps1" />
       <InstallerTemplateCopies Include="@(GeneratedInstallScripts->'$(MSBuildProjectDirectory)\InstallTemplate\Install.ps1')" />
+      <GeneratedUninstallScripts Include="@(GeneratedInstallScripts->'%(RootDir)%(Directory)Uninstall.ps1')" />
+      <UninstallerTemplateCopies Include="@(GeneratedInstallScripts->'$(MSBuildProjectDirectory)\InstallTemplate\Uninstall.ps1')" />
+      <GeneratedLegionDiagnosticScripts Include="@(GeneratedInstallScripts->'%(RootDir)%(Directory)Disable-LegionSpace.ps1')" />
+      <LegionDiagnosticTemplateCopies Include="@(GeneratedInstallScripts->'$(MSBuildProjectDirectory)\InstallTemplate\Disable-LegionSpace.ps1')" />
     </ItemGroup>
     <Copy SourceFiles="@(InstallerTemplateCopies)" DestinationFiles="@(GeneratedInstallScripts)" SkipUnchangedFiles="false" Condition="'@(GeneratedInstallScripts)' != ''" />
+    <Copy SourceFiles="@(UninstallerTemplateCopies)" DestinationFiles="@(GeneratedUninstallScripts)" SkipUnchangedFiles="false" Condition="'@(GeneratedUninstallScripts)' != ''" />
+    <Copy SourceFiles="@(LegionDiagnosticTemplateCopies)" DestinationFiles="@(GeneratedLegionDiagnosticScripts)" SkipUnchangedFiles="false" Condition="'@(GeneratedLegionDiagnosticScripts)' != ''" />
   </Target>
 </Project>
