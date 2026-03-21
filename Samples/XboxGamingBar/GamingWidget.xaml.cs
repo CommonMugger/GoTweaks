@@ -2015,15 +2015,30 @@ namespace XboxGamingBar
 
             // Gamepad button remapping (per-game profile)
             if (LegionGamepadButtonSelectorComboBox != null)
+            {
                 LegionGamepadButtonSelectorComboBox.SelectionChanged += LegionGamepadButtonSelector_SelectionChanged;
+                AttachRemapperComboBoxHandlers(LegionGamepadButtonSelectorComboBox);
+            }
             if (LegionGamepadTypeComboBox != null)
+            {
                 LegionGamepadTypeComboBox.SelectionChanged += LegionGamepadMapping_Changed;
+                AttachRemapperComboBoxHandlers(LegionGamepadTypeComboBox);
+            }
             if (LegionGamepadActionComboBox != null)
+            {
                 LegionGamepadActionComboBox.SelectionChanged += LegionGamepadMapping_Changed;
+                AttachRemapperComboBoxHandlers(LegionGamepadActionComboBox);
+            }
             if (LegionGamepadMouseComboBox != null)
+            {
                 LegionGamepadMouseComboBox.SelectionChanged += LegionGamepadMapping_Changed;
+                AttachRemapperComboBoxHandlers(LegionGamepadMouseComboBox);
+            }
             if (LegionGamepadKeyComboBox != null)
+            {
                 LegionGamepadKeyComboBox.SelectionChanged += LegionGamepadKey_SelectionChanged;
+                AttachRemapperComboBoxHandlers(LegionGamepadKeyComboBox);
+            }
             if (LegionGamepadResetAllButton != null)
                 LegionGamepadResetAllButton.Click += LegionGamepadResetAll_Click;
         }
@@ -6135,18 +6150,22 @@ namespace XboxGamingBar
             if (typeCombo != null)
             {
                 typeCombo.SelectionChanged += (s, e) => OnButtonTypeChanged(buttonName);
+                AttachRemapperComboBoxHandlers(typeCombo);
             }
             if (gamepadCombo != null)
             {
                 gamepadCombo.SelectionChanged += ControllerSettingChanged;
+                AttachRemapperComboBoxHandlers(gamepadCombo);
             }
             if (mouseCombo != null)
             {
                 mouseCombo.SelectionChanged += ControllerSettingChanged;
+                AttachRemapperComboBoxHandlers(mouseCombo);
             }
             if (keyCombo != null)
             {
                 keyCombo.SelectionChanged += (s, e) => OnKeyboardKeySelected(buttonName);
+                AttachRemapperComboBoxHandlers(keyCombo);
             }
         }
 
@@ -8830,6 +8849,25 @@ namespace XboxGamingBar
             }
         }
 
+        private void AttachRemapperComboBoxHandlers(ComboBox comboBox)
+        {
+            if (comboBox == null)
+            {
+                return;
+            }
+
+            if (registeredControllerComboBoxes.Add(comboBox))
+            {
+                comboBox.PreviewKeyDown += ComboBox_PreviewKeyDown;
+            }
+
+            if (trackedFocusComboBoxes.Add(comboBox))
+            {
+                comboBox.GotFocus += Control_GotFocus;
+                comboBox.LostFocus += Control_LostFocus;
+            }
+        }
+
         private void RegisterFocusTrackingForComboBoxes(DependencyObject root)
         {
             if (root == null)
@@ -8886,9 +8924,8 @@ namespace XboxGamingBar
                 lastFocusedComboBox = comboBox;
                 if (!comboBox.IsDropDownOpen)
                 {
-                    if (TryOpenComboBox(comboBox) || TryStepComboBoxSelection(comboBox, 1))
+                    if (TryOpenComboBox(comboBox))
                     {
-                        TryFocusRemapperTargetForComboBox(comboBox);
                         e.Handled = true;
                     }
                 }
@@ -9310,7 +9347,7 @@ namespace XboxGamingBar
             if (comboBox != null)
             {
                 lastFocusedComboBox = comboBox;
-                return TryOpenComboBox(comboBox) || TryStepComboBoxSelection(comboBox, 1);
+                return TryOpenComboBox(comboBox);
             }
 
             var toggleSwitch = FindAncestorOrSelf<ToggleSwitch>(focusedElement);
