@@ -8773,6 +8773,7 @@ namespace XboxGamingBar
         private void GamingWidget_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
             var actionElement = (e.OriginalSource as FrameworkElement) ?? (FocusManager.GetFocusedElement() as FrameworkElement);
+            bool isComboBoxContext = IsComboBoxContext(actionElement);
 
             // Handle LT (Left Trigger) and RT (Right Trigger) for tab navigation
             // Using PreviewKeyDown to intercept before ScrollViewer handles it
@@ -8802,6 +8803,11 @@ namespace XboxGamingBar
             }
             else if (e.Key == VirtualKey.GamepadA || e.Key == VirtualKey.Enter || e.Key == VirtualKey.Space)
             {
+                if (isComboBoxContext)
+                {
+                    return;
+                }
+
                 if (actionElement != null && HandleControllerPrimaryAction(actionElement))
                 {
                     e.Handled = true;
@@ -8816,6 +8822,11 @@ namespace XboxGamingBar
             }
             else if (e.Key == VirtualKey.GamepadB)
             {
+                if (isComboBoxContext)
+                {
+                    return;
+                }
+
                 if (actionElement != null && TryCloseComboBox(actionElement))
                 {
                     e.Handled = true;
@@ -9079,6 +9090,17 @@ namespace XboxGamingBar
             }
 
             return null;
+        }
+
+        private bool IsComboBoxContext(FrameworkElement element)
+        {
+            if (element == null)
+            {
+                return false;
+            }
+
+            return FindAncestorOrSelf<ComboBox>(element) != null ||
+                   FindAncestorOrSelf<ComboBoxItem>(element) != null;
         }
 
         private bool TryInvokeElement(Control control)

@@ -194,9 +194,16 @@ namespace XboxGamingBar
                 }
 
                 var control = new XboxGameBarWidgetControl(gamingXboxGameBarWidget);
+                Logger.Info("Calling ActivateAsync for CommonTweaks widget.");
+                await control.ActivateAsync("CommonTweaksWidget");
+                Logger.Info("Requested Game Bar to activate CommonTweaks widget.");
+
                 Logger.Info("Calling RestoreAsync for CommonTweaks widget.");
                 await control.RestoreAsync("CommonTweaksWidget");
                 Logger.Info("Requested Game Bar to restore CommonTweaks widget.");
+
+                Window.Current.Activate();
+                Logger.Info("Activated current window after Game Bar widget activation request.");
             }
             catch (Exception ex)
             {
