@@ -9117,7 +9117,50 @@ namespace XboxGamingBar
                 return null;
             }
 
-            return FindAncestorOrSelf<ComboBox>(element);
+            var directComboBox = FindAncestorOrSelf<ComboBox>(element);
+            if (directComboBox != null)
+            {
+                return directComboBox;
+            }
+
+            var current = element as DependencyObject;
+            while (current != null)
+            {
+                var containerComboBox = FindFirstVisibleEnabledComboBox(current);
+                if (containerComboBox != null)
+                {
+                    return containerComboBox;
+                }
+
+                current = VisualTreeHelper.GetParent(current);
+            }
+
+            return null;
+        }
+
+        private ComboBox FindFirstVisibleEnabledComboBox(DependencyObject root)
+        {
+            if (root == null)
+            {
+                return null;
+            }
+
+            if (root is ComboBox comboBox && comboBox.Visibility == Visibility.Visible && comboBox.IsEnabled)
+            {
+                return comboBox;
+            }
+
+            int childCount = VisualTreeHelper.GetChildrenCount(root);
+            for (int i = 0; i < childCount; i++)
+            {
+                var match = FindFirstVisibleEnabledComboBox(VisualTreeHelper.GetChild(root, i));
+                if (match != null)
+                {
+                    return match;
+                }
+            }
+
+            return null;
         }
 
         private bool TryInvokeElement(Control control)

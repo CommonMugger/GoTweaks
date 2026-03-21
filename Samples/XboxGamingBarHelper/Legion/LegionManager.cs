@@ -2040,7 +2040,9 @@ namespace XboxGamingBarHelper.Legion
             var action = GetDefaultSpecialButtonAction(button);
             Logger.Info($"Handling Legion special button {button} with action {action}. Connection null={Connection == null}.");
 
-            if (button == LegionSpecialButton.LegionSpace || button == LegionSpecialButton.QuickMenu)
+            bool hasKnownConflictProcess = HasKnownLegionConflictProcess();
+
+            if ((button == LegionSpecialButton.LegionSpace || button == LegionSpecialButton.QuickMenu) && hasKnownConflictProcess)
             {
                 suppressLegionConflicts = true;
                 ScheduleConflictCleanupBurst($"{button} special button");
@@ -2064,6 +2066,19 @@ namespace XboxGamingBarHelper.Legion
                 case LegionSpecialButtonAction.AppSwitch:
                     XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Alt+Tab");
                     return;
+            }
+        }
+
+        private bool HasKnownLegionConflictProcess()
+        {
+            try
+            {
+                return Process.GetProcesses().Any(IsLegionConflictProcess);
+            }
+            catch (Exception ex)
+            {
+                Logger.Debug($"Failed checking for Legion conflict processes: {ex.Message}");
+                return false;
             }
         }
 
