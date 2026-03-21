@@ -111,6 +111,7 @@ namespace XboxGamingBarHelper.Legion
         private CancellationTokenSource specialButtonMonitorCancellation;
         private Task specialButtonMonitorTask;
         private readonly object specialButtonMonitorLock = new object();
+        private readonly HashSet<LegionSpecialButton> specialButtonsDown = new HashSet<LegionSpecialButton>();
         private readonly Dictionary<LegionSpecialButton, DateTime> specialButtonLastTriggered = new Dictionary<LegionSpecialButton, DateTime>();
         private static readonly TimeSpan SpecialButtonDebounce = TimeSpan.FromMilliseconds(600);
         private static readonly int[] SpecialButtonConflictCleanupDelaysMs = { 0, 600, 1800, 4500 };
@@ -1907,6 +1908,7 @@ namespace XboxGamingBarHelper.Legion
 
                 specialButtonMonitorCancellation?.Cancel();
                 specialButtonMonitorCancellation?.Dispose();
+                ResetSpecialButtonState();
                 specialButtonMonitorCancellation = new CancellationTokenSource();
                 specialButtonMonitorTask = Task.Run(() => SpecialButtonMonitorLoopAsync(specialButtonMonitorCancellation.Token));
                 Logger.Info("Started Legion special-button monitor.");
@@ -1931,13 +1933,17 @@ namespace XboxGamingBarHelper.Legion
                     }
 
                     var report = specialButtonMonitorController.ReadResponse(250);
-                    if (TryDecodeSpecialButton(report, out var button) && ShouldHandleSpecialButton(button))
+                    foreach (var button in GetNewlyPressedSpecialButtons(report))
                     {
-                        await HandleSpecialButtonAsync(button);
+                        if (ShouldHandleSpecialButton(button))
+                        {
+                            await HandleSpecialButtonAsync(button);
+                        }
                     }
                 }
                 catch (OperationCanceledException)
                 {
+                    ResetSpecialButtonState();
                     break;
                 }
                 catch (Exception ex)
@@ -1952,17 +1958,19 @@ namespace XboxGamingBarHelper.Legion
                     {
                     }
 
+                    ResetSpecialButtonState();
+
                     await Task.Delay(1000, cancellationToken);
                 }
             }
         }
 
-        private bool TryDecodeSpecialButton(byte[] report, out LegionSpecialButton button)
+        private List<LegionSpecialButton> DecodePressedSpecialButtons(byte[] report)
         {
-            button = default;
+            var pressedButtons = new List<LegionSpecialButton>();
             if (report == null || report.Length < 6)
             {
-                return false;
+                return pressedButtons;
             }
 
             // Earlier captures on other firmware builds exposed short probe signatures:
@@ -1972,14 +1980,26 @@ namespace XboxGamingBarHelper.Legion
             {
                 if (report[2] == 0x02 && report[3] == 0x06 && report[5] == 0x02)
                 {
-                    button = report[4] == 0x04 ? LegionSpecialButton.LegionSpace : LegionSpecialButton.QuickMenu;
-                    return true;
+                    if (report[4] == 0x04)
+                    {
+                        pressedButtons.Add(LegionSpecialButton.LegionSpace);
+                    }
+                    else if (report[4] == 0x03)
+                    {
+                        pressedButtons.Add(LegionSpecialButton.QuickMenu);
+                    }
                 }
 
                 if (report[2] == 0x04 && report[3] == 0x10)
                 {
-                    button = report[4] == 0x04 ? LegionSpecialButton.AppSwitch : LegionSpecialButton.ShowDesktop;
-                    return true;
+                    if (report[4] == 0x04)
+                    {
+                        pressedButtons.Add(LegionSpecialButton.AppSwitch);
+                    }
+                    else if (report[4] == 0x03)
+                    {
+                        pressedButtons.Add(LegionSpecialButton.ShowDesktop);
+                    }
                 }
             }
 
@@ -2001,25 +2021,59 @@ namespace XboxGamingBarHelper.Legion
                 switch (report[18])
                 {
                     case 0x80:
-                        button = LegionSpecialButton.LegionSpace;
-                        return true;
+                        pressedButtons.Add(LegionSpecialButton.LegionSpace);
+                        break;
                     case 0x40:
-                        button = LegionSpecialButton.QuickMenu;
-                        return true;
+                        pressedButtons.Add(LegionSpecialButton.QuickMenu);
+                        break;
                 }
 
                 switch (report[21])
                 {
                     case 0x40:
-                        button = LegionSpecialButton.ShowDesktop;
-                        return true;
+                        pressedButtons.Add(LegionSpecialButton.ShowDesktop);
+                        break;
                     case 0x20:
-                        button = LegionSpecialButton.AppSwitch;
-                        return true;
+                        pressedButtons.Add(LegionSpecialButton.AppSwitch);
+                        break;
                 }
             }
 
-            return false;
+            return pressedButtons;
+        }
+
+        private List<LegionSpecialButton> GetNewlyPressedSpecialButtons(byte[] report)
+        {
+            var pressedButtons = DecodePressedSpecialButtons(report);
+            var newlyPressedButtons = new List<LegionSpecialButton>();
+
+            foreach (var releasedButton in specialButtonsDown.Where(button => !pressedButtons.Contains(button)).ToList())
+            {
+                specialButtonsDown.Remove(releasedButton);
+                Logger.Debug($"Legion special button released: {releasedButton}.");
+            }
+
+            foreach (var pressedButton in pressedButtons)
+            {
+                if (specialButtonsDown.Add(pressedButton))
+                {
+                    Logger.Info($"Detected Legion special button press edge: {pressedButton}.");
+                    newlyPressedButtons.Add(pressedButton);
+                }
+            }
+
+            return newlyPressedButtons;
+        }
+
+        private void ResetSpecialButtonState()
+        {
+            if (specialButtonsDown.Count == 0)
+            {
+                return;
+            }
+
+            specialButtonsDown.Clear();
+            Logger.Debug("Reset Legion special-button edge state.");
         }
 
         private bool ShouldHandleSpecialButton(LegionSpecialButton button)
@@ -2821,6 +2875,7 @@ namespace XboxGamingBarHelper.Legion
                     specialButtonMonitorCancellation?.Cancel();
                     specialButtonMonitorCancellation?.Dispose();
                     specialButtonMonitorCancellation = null;
+                    ResetSpecialButtonState();
                 }
                 catch (Exception ex)
                 {

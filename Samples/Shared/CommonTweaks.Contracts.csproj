@@ -4,6 +4,8 @@
     <TargetFramework>netstandard2.0</TargetFramework>
     <RootNamespace>CommonTweaks.Contracts</RootNamespace>
     <AssemblyName>CommonTweaks.Contracts</AssemblyName>
+    <WindowsSdkUnionMetadataDir Condition="'$(WindowsSdkUnionMetadataDir)' == '' and Exists('C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd')">C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0</WindowsSdkUnionMetadataDir>
+    <WindowsSdkUnionMetadataDir Condition="'$(WindowsSdkUnionMetadataDir)' == '' and Exists('C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.18362.0\Windows.winmd')">C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.18362.0</WindowsSdkUnionMetadataDir>
   </PropertyGroup>
 
   <ItemGroup>
@@ -13,7 +15,7 @@
 
   <ItemGroup>
     <Reference Include="Windows">
-      <HintPath>C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd</HintPath>
+      <HintPath>$(WindowsSdkUnionMetadataDir)\Windows.winmd</HintPath>
     </Reference>
   </ItemGroup>
 
