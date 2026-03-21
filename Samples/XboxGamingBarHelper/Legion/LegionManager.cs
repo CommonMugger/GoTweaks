@@ -1965,24 +1965,58 @@ namespace XboxGamingBarHelper.Legion
                 return false;
             }
 
-            if (report[0] != 0x04 || report[1] != 0x00)
-            {
-                return false;
-            }
-
-            // Probe-derived Legion Go 2 signatures:
+            // Earlier captures on other firmware builds exposed short probe signatures:
             // 04 00 02 06 [03|04] 02 => top OEM button pair
             // 04 00 04 10 [03|04] 00 => lower OEM button pair
-            if (report[2] == 0x02 && report[3] == 0x06 && report[5] == 0x02)
+            if (report[0] == 0x04 && report[1] == 0x00)
             {
-                button = report[4] == 0x04 ? LegionSpecialButton.LegionSpace : LegionSpecialButton.QuickMenu;
-                return true;
+                if (report[2] == 0x02 && report[3] == 0x06 && report[5] == 0x02)
+                {
+                    button = report[4] == 0x04 ? LegionSpecialButton.LegionSpace : LegionSpecialButton.QuickMenu;
+                    return true;
+                }
+
+                if (report[2] == 0x04 && report[3] == 0x10)
+                {
+                    button = report[4] == 0x04 ? LegionSpecialButton.AppSwitch : LegionSpecialButton.ShowDesktop;
+                    return true;
+                }
             }
 
-            if (report[2] == 0x04 && report[3] == 0x10)
+            // Legion Go 2 evidence from legion-input-probe-20260321-122946.log:
+            // base report:
+            // 04 3C 74 01 00 64 04 64 04 01 01 01 02 02 ...
+            // top OEM buttons toggle byte 18:
+            //   0x80 => Legion Space
+            //   0x40 => Quick Menu
+            // lower OEM buttons toggle byte 21:
+            //   0x40 => Show Desktop
+            //   0x20 => App Switch
+            if (report.Length >= 22 &&
+                report[0] == 0x04 &&
+                report[1] == 0x3C &&
+                report[2] == 0x74 &&
+                report[3] == 0x01)
             {
-                button = report[4] == 0x04 ? LegionSpecialButton.AppSwitch : LegionSpecialButton.ShowDesktop;
-                return true;
+                switch (report[18])
+                {
+                    case 0x80:
+                        button = LegionSpecialButton.LegionSpace;
+                        return true;
+                    case 0x40:
+                        button = LegionSpecialButton.QuickMenu;
+                        return true;
+                }
+
+                switch (report[21])
+                {
+                    case 0x40:
+                        button = LegionSpecialButton.ShowDesktop;
+                        return true;
+                    case 0x20:
+                        button = LegionSpecialButton.AppSwitch;
+                        return true;
+                }
             }
 
             return false;

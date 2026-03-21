@@ -31,6 +31,10 @@ $RunKeys = @(
     "HKLM:\Software\Microsoft\Windows\CurrentVersion\Run",
     "HKLM:\Software\Microsoft\Windows\CurrentVersion\RunOnce"
 )
+$UninstallKeys = @(
+    "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+    "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
+)
 
 function Write-Info {
     param([string]$Message)
@@ -153,7 +157,7 @@ function Disable-StartupEntries {
             }
         }
         catch {
-            Write-Warn "Failed reading startup entries from $path: $($_.Exception.Message)"
+            Write-Warn "Failed reading startup entries from ${path}: $($_.Exception.Message)"
         }
     }
 
@@ -228,8 +232,8 @@ function Remove-LegionPackages {
 
     try {
         $packages = Get-AppxPackage | Where-Object {
-            $_.Name -match 'LegionGoWidget|LegionSpace' -or
-            $_.PackageFamilyName -match 'LegionGoWidget|LegionSpace'
+            $_.Name -match 'LegionGoWidget|LegionGoGameBarWidget|LegionSpace' -or
+            $_.PackageFamilyName -match 'LegionGoWidget|LegionGoGameBarWidget|LegionSpace'
         }
     }
     catch {
@@ -255,9 +259,55 @@ function Remove-LegionPackages {
     return $removedPackages
 }
 
+function Remove-LegionDesktopInstalls {
+    $removedInstalls = @()
+
+    foreach ($root in $UninstallKeys) {
+        if (-not (Test-Path $root)) {
+            continue
+        }
+
+        try {
+            $entries = Get-ChildItem $root -ErrorAction Stop | Get-ItemProperty -ErrorAction SilentlyContinue | Where-Object {
+                $_.DisplayName -match 'Legion Space|Legion.*Widget|Lenovo.*Legion'
+            }
+
+            foreach ($entry in $entries) {
+                $command = $entry.QuietUninstallString
+                if ([string]::IsNullOrWhiteSpace($command)) {
+                    $command = $entry.UninstallString
+                }
+
+                if ([string]::IsNullOrWhiteSpace($command)) {
+                    Write-Warn "No uninstall command found for $($entry.DisplayName)"
+                    continue
+                }
+
+                try {
+                    Start-Process -FilePath "cmd.exe" -ArgumentList "/c $command" -Wait -WindowStyle Hidden
+                    $removedInstalls += [ordered]@{
+                        DisplayName = $entry.DisplayName
+                        DisplayVersion = $entry.DisplayVersion
+                        Command = $command
+                    }
+                    Write-Success "Ran uninstall command for $($entry.DisplayName)"
+                }
+                catch {
+                    Write-Warn "Failed running uninstall for $($entry.DisplayName): $($_.Exception.Message)"
+                }
+            }
+        }
+        catch {
+            Write-Warn "Failed reading uninstall entries from ${root}: $($_.Exception.Message)"
+        }
+    }
+
+    return $removedInstalls
+}
+
 function Stop-LegionProcesses {
     $stopped = @()
-    $patterns = @('Legion*', 'LenovoLegion*', 'LSLauncher', 'LSDaemon', 'SpaceAgent', 'LegionSpace')
+    $patterns = @('Legion*', 'LegionSpace', 'LegionGoGameBarWidget', 'LenovoLegion*', 'LSLauncher', 'LSDaemon', 'SpaceAgent')
 
     foreach ($pattern in $patterns) {
         try {
@@ -274,7 +324,7 @@ function Stop-LegionProcesses {
             }
         }
         catch {
-            Write-Warn "Failed enumerating processes for pattern $pattern: $($_.Exception.Message)"
+            Write-Warn "Failed enumerating processes for pattern ${pattern}: $($_.Exception.Message)"
         }
     }
 
@@ -311,6 +361,7 @@ $backup = [ordered]@{
     DisabledTasks = @()
     DisabledServices = @()
     RemovedPackages = @()
+    RemovedDesktopInstalls = @()
     StoppedProcesses = @()
 }
 
@@ -325,6 +376,7 @@ $backup.DisabledStartupEntries = Disable-StartupEntries
 $backup.DisabledTasks = Disable-LegionTasks
 $backup.DisabledServices = Disable-LegionServices
 $backup.RemovedPackages = Remove-LegionPackages
+$backup.RemovedDesktopInstalls = Remove-LegionDesktopInstalls
 $backup.StoppedProcesses = Stop-LegionProcesses
 
 Save-BackupFile -Backup $backup
