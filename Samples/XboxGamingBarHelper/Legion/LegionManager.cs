@@ -114,8 +114,8 @@ namespace XboxGamingBarHelper.Legion
         private readonly Dictionary<LegionSpecialButton, DateTime> specialButtonLastTriggered = new Dictionary<LegionSpecialButton, DateTime>();
         private static readonly TimeSpan SpecialButtonDebounce = TimeSpan.FromMilliseconds(600);
         private static readonly int[] SpecialButtonConflictCleanupDelaysMs = { 0, 600, 1800, 4500 };
-        private static readonly int[] CommonTweaksRestoreDelaysMs = { 0, 500, 1500 };
-        private static readonly int[] GameBarOpenDelaysMs = { 0, 400, 1200 };
+        private static readonly int[] CommonTweaksRestoreDelaysMs = { 500, 1500 };
+        private static readonly int[] GameBarOpenDelaysMs = { 0 };
         private static readonly string[] KnownLegionConflictImagePatterns =
         {
             "Legion*.exe",
@@ -2145,8 +2145,6 @@ namespace XboxGamingBarHelper.Legion
                             await Task.Delay(delayMs);
                         }
 
-                        bool sent = XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+G");
-                        Logger.Info($"CommonTweaks restore burst ({reason}, delay {delayMs}ms) sent Win+G: {sent}");
                         Logger.Info($"CommonTweaks restore burst ({reason}, delay {delayMs}ms) requesting widget restore.");
                         await RequestOpenCommonTweaksAsync();
                     }
