@@ -201,13 +201,10 @@ namespace XboxGamingBar
                 Logger.Info("Calling RestoreAsync for CommonTweaks widget.");
                 await control.RestoreAsync("CommonTweaksWidget");
                 Logger.Info("Requested Game Bar to restore CommonTweaks widget.");
-
-                Window.Current.Activate();
-                Logger.Info("Activated current window after Game Bar widget activation request.");
             }
             catch (Exception ex)
             {
-                Logger.Error($"Failed to restore CommonTweaks widget: {ex.Message}");
+                Logger.Error($"Failed to restore CommonTweaks widget: {ex}");
             }
         }
 

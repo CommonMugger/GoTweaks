@@ -8773,7 +8773,8 @@ namespace XboxGamingBar
         private void GamingWidget_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
             var actionElement = (e.OriginalSource as FrameworkElement) ?? (FocusManager.GetFocusedElement() as FrameworkElement);
-            bool isComboBoxContext = IsComboBoxContext(actionElement);
+            var contextComboBox = GetComboBoxFromContext(actionElement);
+            bool isComboBoxContext = contextComboBox != null || FindAncestorOrSelf<ComboBoxItem>(actionElement) != null;
 
             // Handle LT (Left Trigger) and RT (Right Trigger) for tab navigation
             // Using PreviewKeyDown to intercept before ScrollViewer handles it
@@ -8805,6 +8806,14 @@ namespace XboxGamingBar
             {
                 if (isComboBoxContext)
                 {
+                    if (contextComboBox != null)
+                    {
+                        lastFocusedComboBox = contextComboBox;
+                    }
+
+                    TryOpenLastFocusedComboBox();
+                    e.Handled = lastFocusedComboBox != null;
+
                     return;
                 }
 
@@ -8824,6 +8833,17 @@ namespace XboxGamingBar
             {
                 if (isComboBoxContext)
                 {
+                    if (contextComboBox != null)
+                    {
+                        lastFocusedComboBox = contextComboBox;
+                    }
+
+                    if (lastFocusedComboBox != null)
+                    {
+                        TryCloseLastFocusedComboBox();
+                        e.Handled = true;
+                    }
+
                     return;
                 }
 
@@ -8935,10 +8955,8 @@ namespace XboxGamingBar
                 lastFocusedComboBox = comboBox;
                 if (!comboBox.IsDropDownOpen)
                 {
-                    if (TryOpenComboBox(comboBox))
-                    {
-                        e.Handled = true;
-                    }
+                    TryOpenComboBox(comboBox);
+                    e.Handled = true;
                 }
 
                 return;
@@ -9092,15 +9110,14 @@ namespace XboxGamingBar
             return null;
         }
 
-        private bool IsComboBoxContext(FrameworkElement element)
+        private ComboBox GetComboBoxFromContext(FrameworkElement element)
         {
             if (element == null)
             {
-                return false;
+                return null;
             }
 
-            return FindAncestorOrSelf<ComboBox>(element) != null ||
-                   FindAncestorOrSelf<ComboBoxItem>(element) != null;
+            return FindAncestorOrSelf<ComboBox>(element);
         }
 
         private bool TryInvokeElement(Control control)
@@ -9134,6 +9151,7 @@ namespace XboxGamingBar
             }
 
             comboBox.Focus(FocusState.Programmatic);
+            comboBox.UpdateLayout();
             var peer = FrameworkElementAutomationPeer.CreatePeerForElement(comboBox);
             if (peer?.GetPattern(PatternInterface.ExpandCollapse) is IExpandCollapseProvider expandCollapseProvider)
             {
@@ -9175,7 +9193,7 @@ namespace XboxGamingBar
                 }
             });
 
-            return comboBox.IsDropDownOpen;
+            return true;
         }
 
         private bool TryStepComboBoxSelection(ComboBox comboBox, int delta)
