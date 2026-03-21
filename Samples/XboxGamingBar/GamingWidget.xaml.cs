@@ -3300,18 +3300,16 @@ namespace XboxGamingBar
 
         private void OSDCustomizeExpandButton_Click(object sender, RoutedEventArgs e)
         {
-            isOSDCustomizeExpanded = !isOSDCustomizeExpanded;
-
-            if (OSDCustomizeContent != null)
-            {
-                OSDCustomizeContent.Visibility = isOSDCustomizeExpanded ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            if (OSDCustomizeExpandIcon != null)
-            {
-                // E70D = ChevronDown, E70E = ChevronUp
-                OSDCustomizeExpandIcon.Glyph = isOSDCustomizeExpanded ? "\uE70E" : "\uE70D";
-            }
+            bool expanded = OSDCustomizeExpandButton?.IsChecked == true;
+            SetExpandableSectionState(
+                OSDCustomizeExpandButton,
+                OSDCustomizeContent,
+                OSDCustomizeExpandIcon,
+                ref isOSDCustomizeExpanded,
+                expanded,
+                focusFirstControl: true,
+                preferredControl: OSDProviderComboBox,
+                sectionName: "OSD customization");
         }
 
         private void ProfileSettingsExpandToggle_Click(object sender, RoutedEventArgs e)
@@ -3366,20 +3364,142 @@ namespace XboxGamingBar
             }
         }
 
+        private void SetExpandableSectionState(
+            ToggleButton toggleButton,
+            FrameworkElement content,
+            FontIcon icon,
+            ref bool expandedState,
+            bool expanded,
+            bool focusFirstControl,
+            Control preferredControl,
+            string sectionName,
+            Action onExpanded = null)
+        {
+            expandedState = expanded;
+
+            if (toggleButton != null && toggleButton.IsChecked != expanded)
+            {
+                toggleButton.IsChecked = expanded;
+            }
+
+            if (content != null)
+            {
+                content.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+            }
+
+            if (icon != null)
+            {
+                icon.Glyph = expanded ? "\uE70E" : "\uE70D";
+            }
+
+            Logger.Info($"{sectionName} expanded state set to {expanded}. FocusFirstControl={focusFirstControl}");
+
+            if (!expanded)
+            {
+                return;
+            }
+
+            onExpanded?.Invoke();
+
+            if (!focusFirstControl)
+            {
+                return;
+            }
+
+            ScheduleFocusToControl(preferredControl ?? FindFirstFocusableControl(content), sectionName);
+        }
+
+        private void ScheduleFocusToControl(Control control, string context)
+        {
+            if (control == null)
+            {
+                return;
+            }
+
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            {
+                if (isUnloading || control.Visibility != Visibility.Visible || !control.IsEnabled)
+                {
+                    return;
+                }
+
+                control.Focus(FocusState.Programmatic);
+
+                if (control is ComboBox comboBox)
+                {
+                    lastFocusedComboBox = comboBox;
+                    Logger.Info($"Focused {context} combo {GetComboBoxDebugName(comboBox)}.");
+                }
+                else
+                {
+                    Logger.Info($"Focused {context} control {GetElementDebugName(control)}.");
+                }
+            });
+        }
+
+        private Control GetPreferredCPUExtrasControl()
+        {
+            if (MinCPUStateComboBox != null && MinCPUStateComboBox.Visibility == Visibility.Visible && MinCPUStateComboBox.IsEnabled)
+            {
+                return MinCPUStateComboBox;
+            }
+
+            if (MaxCPUStateComboBox != null && MaxCPUStateComboBox.Visibility == Visibility.Visible && MaxCPUStateComboBox.IsEnabled)
+            {
+                return MaxCPUStateComboBox;
+            }
+
+            if (CPUBoostToggle != null && CPUBoostToggle.Visibility == Visibility.Visible && CPUBoostToggle.IsEnabled)
+            {
+                return CPUBoostToggle;
+            }
+
+            if (CPUEPPSlider != null && CPUEPPSlider.Visibility == Visibility.Visible && CPUEPPSlider.IsEnabled)
+            {
+                return CPUEPPSlider;
+            }
+
+            return null;
+        }
+
+        private Control GetPreferredAdvancedControl()
+        {
+            if (CoreParkingSection?.Visibility == Visibility.Visible &&
+                CoreParkingComboBox != null &&
+                CoreParkingComboBox.Visibility == Visibility.Visible &&
+                CoreParkingComboBox.IsEnabled)
+            {
+                return CoreParkingComboBox;
+            }
+
+            if (CoreAffinitySection?.Visibility == Visibility.Visible)
+            {
+                if (PCoreCountComboBox != null && PCoreCountComboBox.Visibility == Visibility.Visible && PCoreCountComboBox.IsEnabled)
+                {
+                    return PCoreCountComboBox;
+                }
+
+                if (ECoreCountComboBox != null && ECoreCountComboBox.Visibility == Visibility.Visible && ECoreCountComboBox.IsEnabled)
+                {
+                    return ECoreCountComboBox;
+                }
+            }
+
+            return null;
+        }
+
         private void GyroSettingsExpandToggle_Click(object sender, RoutedEventArgs e)
         {
-            isGyroSettingsExpanded = !isGyroSettingsExpanded;
-
-            if (GyroSettingsContent != null)
-            {
-                GyroSettingsContent.Visibility = isGyroSettingsExpanded ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            if (GyroSettingsExpandIcon != null)
-            {
-                // E70D = ChevronDown, E70E = ChevronUp
-                GyroSettingsExpandIcon.Glyph = isGyroSettingsExpanded ? "\uE70E" : "\uE70D";
-            }
+            bool expanded = GyroSettingsExpandToggle?.IsChecked == true;
+            SetExpandableSectionState(
+                GyroSettingsExpandToggle,
+                GyroSettingsContent,
+                GyroSettingsExpandIcon,
+                ref isGyroSettingsExpanded,
+                expanded,
+                focusFirstControl: true,
+                preferredControl: LegionGyroTargetComboBox,
+                sectionName: "Gyro settings");
         }
 
         private void SavedProfilesExpandToggle_Click(object sender, RoutedEventArgs e)
@@ -3581,34 +3701,30 @@ namespace XboxGamingBar
 
         private void TouchpadVibrationExpandToggle_Click(object sender, RoutedEventArgs e)
         {
-            isTouchpadVibrationExpanded = !isTouchpadVibrationExpanded;
-
-            if (TouchpadVibrationContent != null)
-            {
-                TouchpadVibrationContent.Visibility = isTouchpadVibrationExpanded ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            if (TouchpadVibrationExpandIcon != null)
-            {
-                // E70D = ChevronDown, E70E = ChevronUp
-                TouchpadVibrationExpandIcon.Glyph = isTouchpadVibrationExpanded ? "\uE70E" : "\uE70D";
-            }
+            bool expanded = TouchpadVibrationExpandToggle?.IsChecked == true;
+            SetExpandableSectionState(
+                TouchpadVibrationExpandToggle,
+                TouchpadVibrationContent,
+                TouchpadVibrationExpandIcon,
+                ref isTouchpadVibrationExpanded,
+                expanded,
+                focusFirstControl: true,
+                preferredControl: LegionVibrationComboBox ?? (Control)LegionTouchpadToggle,
+                sectionName: "Touchpad vibration");
         }
 
         private void LightingExpandToggle_Click(object sender, RoutedEventArgs e)
         {
-            isLightingExpanded = !isLightingExpanded;
-
-            if (LightingContent != null)
-            {
-                LightingContent.Visibility = isLightingExpanded ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            if (LightingExpandIcon != null)
-            {
-                // E70D = ChevronDown, E70E = ChevronUp
-                LightingExpandIcon.Glyph = isLightingExpanded ? "\uE70E" : "\uE70D";
-            }
+            bool expanded = LightingExpandToggle?.IsChecked == true;
+            SetExpandableSectionState(
+                LightingExpandToggle,
+                LightingContent,
+                LightingExpandIcon,
+                ref isLightingExpanded,
+                expanded,
+                focusFirstControl: true,
+                preferredControl: LegionLightModeComboBox,
+                sectionName: "Lighting");
         }
 
         private void TDPExtrasExpandToggle_Click(object sender, RoutedEventArgs e)
@@ -3629,18 +3745,16 @@ namespace XboxGamingBar
 
         private void CPUExtrasExpandToggle_Click(object sender, RoutedEventArgs e)
         {
-            isCPUExtrasExpanded = !isCPUExtrasExpanded;
-
-            if (CPUExtrasContent != null)
-            {
-                CPUExtrasContent.Visibility = isCPUExtrasExpanded ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            if (CPUExtrasExpandIcon != null)
-            {
-                // E70D = ChevronDown, E70E = ChevronUp
-                CPUExtrasExpandIcon.Glyph = isCPUExtrasExpanded ? "\uE70E" : "\uE70D";
-            }
+            bool expanded = CPUExtrasExpandToggle?.IsChecked == true;
+            SetExpandableSectionState(
+                CPUExtrasExpandToggle,
+                CPUExtrasContent,
+                CPUExtrasExpandIcon,
+                ref isCPUExtrasExpanded,
+                expanded,
+                focusFirstControl: true,
+                preferredControl: GetPreferredCPUExtrasControl(),
+                sectionName: "CPU extras");
         }
 
         private void TDPLimitsExpandButton_Click(object sender, RoutedEventArgs e)
@@ -3860,24 +3974,23 @@ namespace XboxGamingBar
 
         private void PowerPlanExpandButton_Click(object sender, RoutedEventArgs e)
         {
-            isPowerPlanExpanded = !isPowerPlanExpanded;
-
-            if (PowerPlanOptionsPanel != null)
-            {
-                PowerPlanOptionsPanel.Visibility = isPowerPlanExpanded ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            if (PowerPlanExpandIcon != null)
-            {
-                // E70D = ChevronDown, E70E = ChevronUp
-                PowerPlanExpandIcon.Glyph = isPowerPlanExpanded ? "\uE70E" : "\uE70D";
-            }
-
-            // Load power plans when expanding for the first time
-            if (isPowerPlanExpanded && availablePowerPlans.Count == 0)
-            {
-                LoadPowerPlans();
-            }
+            bool expanded = PowerPlanExpandButton?.IsChecked == true;
+            SetExpandableSectionState(
+                PowerPlanExpandButton,
+                PowerPlanOptionsPanel,
+                PowerPlanExpandIcon,
+                ref isPowerPlanExpanded,
+                expanded,
+                focusFirstControl: true,
+                preferredControl: ACPowerPlanComboBox,
+                sectionName: "Power plan",
+                onExpanded: () =>
+                {
+                    if (availablePowerPlans.Count == 0)
+                    {
+                        LoadPowerPlans();
+                    }
+                });
         }
 
         private async void LoadPowerPlans()
@@ -4516,18 +4629,16 @@ namespace XboxGamingBar
 
         private void AdvancedExpandButton_Click(object sender, RoutedEventArgs e)
         {
-            isAdvancedExpanded = !isAdvancedExpanded;
-
-            if (AdvancedContent != null)
-            {
-                AdvancedContent.Visibility = isAdvancedExpanded ? Visibility.Visible : Visibility.Collapsed;
-            }
-
-            if (AdvancedExpandIcon != null)
-            {
-                // E70D = ChevronDown, E70E = ChevronUp
-                AdvancedExpandIcon.Glyph = isAdvancedExpanded ? "\uE70E" : "\uE70D";
-            }
+            bool expanded = AdvancedExpandButton?.IsChecked == true;
+            SetExpandableSectionState(
+                AdvancedExpandButton,
+                AdvancedContent,
+                AdvancedExpandIcon,
+                ref isAdvancedExpanded,
+                expanded,
+                focusFirstControl: true,
+                preferredControl: GetPreferredAdvancedControl(),
+                sectionName: "Advanced");
         }
 
         private void CoreParkingComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -10229,6 +10340,11 @@ namespace XboxGamingBar
                 Logger.Info("Calling widget.CenterWindowAsync() after CommonTweaks widget restore.");
                 await widget.CenterWindowAsync();
                 Logger.Info($"widget.CenterWindowAsync() completed after restore. Widget state now: {GetWidgetRuntimeState()}");
+
+                if (IsPinnedOnlyHiddenState())
+                {
+                    await TryRecoverPinnedOnlyRestoreStateAsync(control);
+                }
             });
         }
 
@@ -11153,6 +11269,53 @@ namespace XboxGamingBar
             {
                 SetBackgroundColor();
             });
+        }
+
+        private bool IsPinnedOnlyHiddenState()
+        {
+            return widget != null &&
+                   !widget.Visible &&
+                   widget.GameBarDisplayMode == XboxGameBarDisplayMode.PinnedOnly;
+        }
+
+        private async Task TryRecoverPinnedOnlyRestoreStateAsync(XboxGameBarWidgetControl control)
+        {
+            if (control == null || !IsPinnedOnlyHiddenState())
+            {
+                return;
+            }
+
+            Logger.Warn("Widget remained hidden in PinnedOnly after restore. Applying pinned-only surfacing fallback.");
+
+            try
+            {
+                Logger.Info("Calling MinimizeAsync for CommonTweaks widget pinned-only fallback.");
+                await control.MinimizeAsync("CommonTweaksWidget");
+                Logger.Info($"Requested Game Bar to minimize CommonTweaks widget for pinned-only fallback. Widget state now: {GetWidgetRuntimeState()}");
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"Pinned-only minimize fallback failed: {ex.Message}");
+            }
+
+            await Task.Delay(120);
+
+            Logger.Info("Calling ActivateAsync for CommonTweaks widget pinned-only fallback.");
+            await control.ActivateAsync("CommonTweaksWidget");
+            Logger.Info("Requested Game Bar to activate CommonTweaks widget for pinned-only fallback.");
+
+            Logger.Info("Calling RestoreAsync for CommonTweaks widget pinned-only fallback.");
+            await control.RestoreAsync("CommonTweaksWidget");
+            Logger.Info($"Requested Game Bar to restore CommonTweaks widget for pinned-only fallback. Widget state now: {GetWidgetRuntimeState()}");
+
+            if (widget != null)
+            {
+                Logger.Info("Calling widget.CenterWindowAsync() after pinned-only fallback restore.");
+                await widget.CenterWindowAsync();
+                Logger.Info($"widget.CenterWindowAsync() completed after pinned-only fallback. Widget state now: {GetWidgetRuntimeState()}");
+            }
+
+            HandleWidgetReactivated("PinnedOnly restore fallback");
         }
 
         private async void GamingWidget_SettingsClicked(XboxGameBarWidget sender, object args)
