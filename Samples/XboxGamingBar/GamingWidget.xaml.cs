@@ -736,6 +736,8 @@ namespace XboxGamingBar
         private readonly HashSet<ComboBox> registeredControllerComboBoxes = new HashSet<ComboBox>();
         private readonly HashSet<ComboBox> trackedFocusComboBoxes = new HashSet<ComboBox>();
         private ComboBox lastFocusedComboBox = null;
+        private string lastControllerKeySignature = null;
+        private DateTime lastControllerKeySignatureTime = DateTime.MinValue;
 
         public event PropertyChangedEventHandler PropertyChanged;
 
@@ -759,6 +761,7 @@ namespace XboxGamingBar
 
             // Register for LT/RT tab navigation (PreviewKeyDown to intercept before scrolling)
             this.PreviewKeyDown += GamingWidget_PreviewKeyDown;
+            AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(GamingWidget_KeyDown), true);
 
             tdp = new TDPProperty(4, TDPSlider, this);
             currentTdp = new CurrentTDPProperty(CurrentTDPValueText, this);
@@ -1315,6 +1318,10 @@ namespace XboxGamingBar
             if (sender is ComboBox comboBox)
             {
                 lastFocusedComboBox = comboBox;
+                if (IsRemapperComboBox(comboBox))
+                {
+                    Logger.Info($"Remapper combo focus entered: {GetComboBoxDebugName(comboBox)}. DropDownOpen={comboBox.IsDropDownOpen}");
+                }
             }
 
             // Card focus highlighting disabled - only controls show focus visuals
@@ -1378,6 +1385,7 @@ namespace XboxGamingBar
 
             RegisterControllerHandlersForComboBoxes(this);
             RegisterFocusTrackingForComboBoxes(this);
+            UpdateRemapperXYFocus();
 
             // Set initial navigation selection
             if (MainNavigationView.MenuItems.Count > 0)
@@ -3335,6 +3343,13 @@ namespace XboxGamingBar
             {
                 // E70D = ChevronDown, E70E = ChevronUp
                 ButtonRemappingExpandIcon.Glyph = isButtonRemappingExpanded ? "\uE70E" : "\uE70D";
+            }
+
+            UpdateRemapperXYFocus();
+
+            if (isButtonRemappingExpanded)
+            {
+                ScheduleFocusToVisibleRemapperControl(LegionButtonY1TypeComboBox);
             }
         }
 
@@ -6188,6 +6203,7 @@ namespace XboxGamingBar
                 keyboardPanel.Visibility = type == 1 ? Visibility.Visible : Visibility.Collapsed;
 
             // Update the profile and send command
+            UpdateRemapperXYFocus();
             if (!isLoadingControllerProfile && !isSwitchingControllerProfile)
             {
                 ControllerSettingChanged(typeCombo, null);
@@ -6955,6 +6971,8 @@ namespace XboxGamingBar
                 LegionGamepadMouseComboBox.Visibility = type == 2 ? Visibility.Visible : Visibility.Collapsed;
             if (LegionGamepadKeyboardPanel != null)
                 LegionGamepadKeyboardPanel.Visibility = type == 1 ? Visibility.Visible : Visibility.Collapsed;
+
+            UpdateRemapperXYFocus();
 
             if (LegionGamepadTypeComboBox != null)
             {
@@ -8773,6 +8791,16 @@ namespace XboxGamingBar
 
         private void GamingWidget_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
+            HandleWidgetControllerKey(e, "PreviewKeyDown");
+        }
+
+        private void GamingWidget_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            HandleWidgetControllerKey(e, "KeyDown");
+        }
+
+        private void HandleWidgetControllerKey(KeyRoutedEventArgs e, string route)
+        {
             var originalElement = e.OriginalSource as FrameworkElement;
             var focusedElement = FocusManager.GetFocusedElement() as FrameworkElement;
             var actionElement = focusedElement ?? originalElement;
@@ -8780,6 +8808,16 @@ namespace XboxGamingBar
             bool isComboBoxContext = contextComboBox != null ||
                                      FindAncestorOrSelf<ComboBoxItem>(focusedElement) != null ||
                                      FindAncestorOrSelf<ComboBoxItem>(originalElement) != null;
+
+            if (ShouldSkipDuplicateControllerKey(e, focusedElement, originalElement))
+            {
+                return;
+            }
+
+            if (ShouldLogControllerKeyRoute(e.Key, focusedElement, contextComboBox))
+            {
+                Logger.Info($"Controller key route {route}. Key={e.Key}, Focused={GetElementDebugName(focusedElement)}, Original={GetElementDebugName(originalElement)}, ContextCombo={GetComboBoxDebugName(contextComboBox)}, Handled={e.Handled}");
+            }
 
             // Handle LT (Left Trigger) and RT (Right Trigger) for tab navigation
             // Using PreviewKeyDown to intercept before ScrollViewer handles it
@@ -8877,6 +8915,7 @@ namespace XboxGamingBar
             if (root is ComboBox comboBox && registeredControllerComboBoxes.Add(comboBox))
             {
                 comboBox.PreviewKeyDown += ComboBox_PreviewKeyDown;
+                comboBox.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(ComboBox_KeyDown), true);
             }
 
             int childCount = VisualTreeHelper.GetChildrenCount(root);
@@ -8896,6 +8935,7 @@ namespace XboxGamingBar
             if (registeredControllerComboBoxes.Add(comboBox))
             {
                 comboBox.PreviewKeyDown += ComboBox_PreviewKeyDown;
+                comboBox.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(ComboBox_KeyDown), true);
             }
 
             if (trackedFocusComboBoxes.Add(comboBox))
@@ -8927,9 +8967,31 @@ namespace XboxGamingBar
 
         private void ComboBox_PreviewKeyDown(object sender, KeyRoutedEventArgs e)
         {
+            HandleComboBoxControllerKey(sender, e, "PreviewKeyDown");
+        }
+
+        private void ComboBox_KeyDown(object sender, KeyRoutedEventArgs e)
+        {
+            HandleComboBoxControllerKey(sender, e, "KeyDown");
+        }
+
+        private void HandleComboBoxControllerKey(object sender, KeyRoutedEventArgs e, string route)
+        {
             if (!(sender is ComboBox comboBox))
             {
                 return;
+            }
+
+            var focusedElement = FocusManager.GetFocusedElement() as FrameworkElement;
+            var originalElement = e.OriginalSource as FrameworkElement;
+            if (ShouldSkipDuplicateControllerKey(e, focusedElement, originalElement))
+            {
+                return;
+            }
+
+            if (ShouldLogControllerKeyRoute(e.Key, focusedElement, comboBox))
+            {
+                Logger.Info($"ComboBox key route {route}. Key={e.Key}, Combo={GetComboBoxDebugName(comboBox)}, Focused={GetElementDebugName(focusedElement)}, Original={GetElementDebugName(originalElement)}, DropDownOpen={comboBox.IsDropDownOpen}, Handled={e.Handled}");
             }
 
             if (e.Key == VirtualKey.GamepadDPadLeft || e.Key == VirtualKey.Left || e.Key == VirtualKey.GamepadLeftShoulder)
@@ -8974,6 +9036,64 @@ namespace XboxGamingBar
                 comboBox.IsDropDownOpen = false;
                 e.Handled = true;
             }
+        }
+
+        private bool ShouldSkipDuplicateControllerKey(KeyRoutedEventArgs e, FrameworkElement focusedElement, FrameworkElement originalElement)
+        {
+            if (!IsControllerKeyCandidate(e.Key))
+            {
+                return false;
+            }
+
+            string signature = $"{e.Key}|{GetElementDebugName(focusedElement)}|{GetElementDebugName(originalElement)}";
+            var now = DateTime.UtcNow;
+            if (string.Equals(signature, lastControllerKeySignature, StringComparison.Ordinal) &&
+                (now - lastControllerKeySignatureTime) < TimeSpan.FromMilliseconds(120))
+            {
+                return true;
+            }
+
+            lastControllerKeySignature = signature;
+            lastControllerKeySignatureTime = now;
+            return false;
+        }
+
+        private bool ShouldLogControllerKeyRoute(VirtualKey key, FrameworkElement focusedElement, ComboBox contextComboBox)
+        {
+            if (key != VirtualKey.GamepadA &&
+                key != VirtualKey.Enter &&
+                key != VirtualKey.Space &&
+                key != VirtualKey.GamepadB)
+            {
+                return false;
+            }
+
+            if (contextComboBox != null)
+            {
+                return true;
+            }
+
+            string focusedName = focusedElement?.Name ?? string.Empty;
+            return focusedName.StartsWith("LegionButton", StringComparison.Ordinal) ||
+                   focusedName.StartsWith("LegionGamepad", StringComparison.Ordinal) ||
+                   string.Equals(focusedName, "ButtonRemappingExpandToggle", StringComparison.Ordinal);
+        }
+
+        private bool IsControllerKeyCandidate(VirtualKey key)
+        {
+            return key == VirtualKey.GamepadA ||
+                   key == VirtualKey.Enter ||
+                   key == VirtualKey.Space ||
+                   key == VirtualKey.GamepadB ||
+                   key == VirtualKey.GamepadDPadLeft ||
+                   key == VirtualKey.Left ||
+                   key == VirtualKey.GamepadLeftShoulder ||
+                   key == VirtualKey.GamepadDPadRight ||
+                   key == VirtualKey.Right ||
+                   key == VirtualKey.GamepadRightShoulder ||
+                   key == VirtualKey.GamepadLeftTrigger ||
+                   key == VirtualKey.GamepadRightTrigger ||
+                   key == VirtualKey.GamepadDPadDown;
         }
 
         private void ScheduleFocusIntoCurrentSection()
@@ -9486,6 +9606,136 @@ namespace XboxGamingBar
                     TryFocusRemapperTargetForComboBox(sourceComboBox);
                 }
             });
+        }
+
+        private void UpdateRemapperXYFocus()
+        {
+            ConfigureButtonRemapperXYFocus();
+            ConfigureGamepadRemapperXYFocus();
+        }
+
+        private void ConfigureButtonRemapperXYFocus()
+        {
+            string[] buttonNames = { "Y1", "Y2", "Y3", "M1", "M2", "M3" };
+
+            for (int index = 0; index < buttonNames.Length; index++)
+            {
+                string buttonName = buttonNames[index];
+                var typeCombo = FindName($"LegionButton{buttonName}TypeComboBox") as ComboBox;
+                DependencyObject previousFocusTarget = index > 0
+                    ? (DependencyObject)(FindName($"LegionButton{buttonNames[index - 1]}TypeComboBox") as ComboBox)
+                    : ButtonRemappingExpandToggle;
+                DependencyObject nextFocusTarget = index < buttonNames.Length - 1
+                    ? FindName($"LegionButton{buttonNames[index + 1]}TypeComboBox") as ComboBox
+                    : LegionGamepadButtonSelectorComboBox;
+                var visibleTarget = GetVisibleButtonRemapperCombo(buttonName);
+
+                if (typeCombo != null)
+                {
+                    typeCombo.XYFocusUp = previousFocusTarget;
+                    typeCombo.XYFocusDown = nextFocusTarget;
+                    typeCombo.XYFocusRight = visibleTarget;
+                }
+
+                if (visibleTarget != null)
+                {
+                    visibleTarget.XYFocusLeft = typeCombo;
+                    visibleTarget.XYFocusUp = index > 0
+                        ? (DependencyObject)(GetVisibleButtonRemapperCombo(buttonNames[index - 1]) ?? FindName($"LegionButton{buttonNames[index - 1]}TypeComboBox") as ComboBox)
+                        : previousFocusTarget;
+                    visibleTarget.XYFocusDown = index < buttonNames.Length - 1
+                        ? (DependencyObject)(GetVisibleButtonRemapperCombo(buttonNames[index + 1]) ?? FindName($"LegionButton{buttonNames[index + 1]}TypeComboBox") as ComboBox)
+                        : LegionGamepadActionComboBox ?? LegionGamepadMouseComboBox ?? LegionGamepadKeyComboBox ?? LegionGamepadTypeComboBox;
+                }
+            }
+        }
+
+        private void ConfigureGamepadRemapperXYFocus()
+        {
+            var lastButtonTypeCombo = FindName("LegionButtonM3TypeComboBox") as ComboBox;
+            var lastButtonTargetCombo = GetVisibleButtonRemapperCombo("M3");
+            var visibleGamepadTarget = GetVisibleGamepadRemapperCombo();
+
+            if (LegionGamepadButtonSelectorComboBox != null)
+            {
+                LegionGamepadButtonSelectorComboBox.XYFocusUp = lastButtonTypeCombo;
+                LegionGamepadButtonSelectorComboBox.XYFocusRight = LegionGamepadTypeComboBox;
+            }
+
+            if (LegionGamepadTypeComboBox != null)
+            {
+                LegionGamepadTypeComboBox.XYFocusUp = lastButtonTypeCombo;
+                LegionGamepadTypeComboBox.XYFocusLeft = LegionGamepadButtonSelectorComboBox;
+                LegionGamepadTypeComboBox.XYFocusRight = visibleGamepadTarget;
+            }
+
+            if (visibleGamepadTarget != null)
+            {
+                visibleGamepadTarget.XYFocusUp = lastButtonTargetCombo ?? lastButtonTypeCombo;
+                visibleGamepadTarget.XYFocusLeft = LegionGamepadTypeComboBox;
+            }
+        }
+
+        private ComboBox GetVisibleButtonRemapperCombo(string buttonName)
+        {
+            var gamepadCombo = FindName($"LegionButton{buttonName}ComboBox") as ComboBox;
+            if (gamepadCombo != null && gamepadCombo.Visibility == Visibility.Visible && gamepadCombo.IsEnabled)
+            {
+                return gamepadCombo;
+            }
+
+            var mouseCombo = FindName($"LegionButton{buttonName}MouseComboBox") as ComboBox;
+            if (mouseCombo != null && mouseCombo.Visibility == Visibility.Visible && mouseCombo.IsEnabled)
+            {
+                return mouseCombo;
+            }
+
+            var keyCombo = FindName($"LegionButton{buttonName}KeyComboBox") as ComboBox;
+            var keyboardPanel = FindName($"LegionButton{buttonName}KeyboardPanel") as FrameworkElement;
+            if (keyboardPanel != null && keyboardPanel.Visibility == Visibility.Visible && keyCombo != null && keyCombo.IsEnabled)
+            {
+                return keyCombo;
+            }
+
+            return null;
+        }
+
+        private ComboBox GetVisibleGamepadRemapperCombo()
+        {
+            if (LegionGamepadActionComboBox != null &&
+                LegionGamepadActionComboBox.Visibility == Visibility.Visible &&
+                LegionGamepadActionComboBox.IsEnabled)
+            {
+                return LegionGamepadActionComboBox;
+            }
+
+            if (LegionGamepadMouseComboBox != null &&
+                LegionGamepadMouseComboBox.Visibility == Visibility.Visible &&
+                LegionGamepadMouseComboBox.IsEnabled)
+            {
+                return LegionGamepadMouseComboBox;
+            }
+
+            if (LegionGamepadKeyboardPanel != null &&
+                LegionGamepadKeyboardPanel.Visibility == Visibility.Visible &&
+                LegionGamepadKeyComboBox != null &&
+                LegionGamepadKeyComboBox.IsEnabled)
+            {
+                return LegionGamepadKeyComboBox;
+            }
+
+            return null;
+        }
+
+        private bool IsRemapperComboBox(ComboBox comboBox)
+        {
+            if (comboBox == null || string.IsNullOrWhiteSpace(comboBox.Name))
+            {
+                return false;
+            }
+
+            return comboBox.Name.StartsWith("LegionButton", StringComparison.Ordinal) ||
+                   comboBox.Name.StartsWith("LegionGamepad", StringComparison.Ordinal);
         }
 
         private bool TryFocusRemapperTargetForComboBox(ComboBox comboBox)

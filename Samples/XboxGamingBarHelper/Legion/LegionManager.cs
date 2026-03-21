@@ -114,9 +114,13 @@ namespace XboxGamingBarHelper.Legion
         private readonly HashSet<LegionSpecialButton> specialButtonsDown = new HashSet<LegionSpecialButton>();
         private readonly Dictionary<LegionSpecialButton, DateTime> specialButtonLastTriggered = new Dictionary<LegionSpecialButton, DateTime>();
         private static readonly TimeSpan SpecialButtonDebounce = TimeSpan.FromMilliseconds(600);
+        private static readonly TimeSpan SpecialButtonActionSuppression = TimeSpan.FromMilliseconds(2200);
         private static readonly int[] SpecialButtonConflictCleanupDelaysMs = { 0, 600, 1800, 4500 };
         private static readonly int[] CommonTweaksRestoreDelaysMs = { 500, 1500 };
         private static readonly int[] GameBarOpenDelaysMs = { 0 };
+        private DateTime specialButtonActionSuppressUntil = DateTime.MinValue;
+        private LegionSpecialButton? specialButtonActionSource = null;
+        private LegionSpecialButtonAction specialButtonActionKind = LegionSpecialButtonAction.Disabled;
         private static readonly string[] KnownLegionConflictImagePatterns =
         {
             "Legion*.exe",
@@ -2094,6 +2098,11 @@ namespace XboxGamingBarHelper.Legion
             var action = GetDefaultSpecialButtonAction(button);
             Logger.Info($"Handling Legion special button {button} with action {action}. Connection null={Connection == null}.");
 
+            if (ShouldSuppressSpecialButtonAction(button, action))
+            {
+                return;
+            }
+
             bool hasKnownConflictProcess = HasKnownLegionConflictProcess();
 
             if ((button == LegionSpecialButton.LegionSpace || button == LegionSpecialButton.QuickMenu) && hasKnownConflictProcess)
@@ -2107,12 +2116,12 @@ namespace XboxGamingBarHelper.Legion
                 case LegionSpecialButtonAction.Disabled:
                     return;
                 case LegionSpecialButtonAction.OpenCommonTweaks:
-                    ScheduleGameBarOpenBurst($"{button} special button");
-                    await RequestOpenCommonTweaksAsync();
-                    ScheduleCommonTweaksRestoreBurst($"{button} special button");
+                    BeginSpecialButtonActionSuppression(button, action);
+                    await OpenCommonTweaksFromSpecialButtonAsync(button);
                     return;
                 case LegionSpecialButtonAction.OpenGameBar:
-                    ScheduleGameBarOpenBurst($"{button} special button");
+                    BeginSpecialButtonActionSuppression(button, action);
+                    OpenGameBarFromSpecialButton(button);
                     return;
                 case LegionSpecialButtonAction.ShowDesktop:
                     XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+D");
@@ -2151,6 +2160,47 @@ namespace XboxGamingBarHelper.Legion
                 default:
                     return LegionSpecialButtonAction.Disabled;
             }
+        }
+
+        private bool ShouldSuppressSpecialButtonAction(LegionSpecialButton button, LegionSpecialButtonAction action)
+        {
+            if ((button != LegionSpecialButton.LegionSpace && button != LegionSpecialButton.QuickMenu) ||
+                action == LegionSpecialButtonAction.Disabled)
+            {
+                return false;
+            }
+
+            var now = DateTime.UtcNow;
+            if (now < specialButtonActionSuppressUntil)
+            {
+                Logger.Info($"Suppressing Legion special button {button} ({action}) until {specialButtonActionSuppressUntil:O} because {specialButtonActionSource?.ToString() ?? "unknown"} initiated {specialButtonActionKind}.");
+                return true;
+            }
+
+            return false;
+        }
+
+        private void BeginSpecialButtonActionSuppression(LegionSpecialButton button, LegionSpecialButtonAction action)
+        {
+            specialButtonActionSuppressUntil = DateTime.UtcNow + SpecialButtonActionSuppression;
+            specialButtonActionSource = button;
+            specialButtonActionKind = action;
+            Logger.Info($"Suppressing overlapping Legion special-button actions until {specialButtonActionSuppressUntil:O}. Source={button}, Action={action}.");
+        }
+
+        private async Task OpenCommonTweaksFromSpecialButtonAsync(LegionSpecialButton button)
+        {
+            OpenGameBarFromSpecialButton(button);
+
+            // Let Game Bar begin its own state transition before we request widget restore.
+            await Task.Delay(350);
+            await RequestOpenCommonTweaksAsync();
+        }
+
+        private void OpenGameBarFromSpecialButton(LegionSpecialButton button)
+        {
+            bool sent = XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+G");
+            Logger.Info($"Direct Game Bar open request ({button} special button) sent Win+G: {sent}");
         }
 
         private async Task RequestOpenCommonTweaksAsync()
