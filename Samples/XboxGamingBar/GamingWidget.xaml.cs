@@ -6267,6 +6267,11 @@ namespace XboxGamingBar
             {
                 ControllerSettingChanged(typeCombo, null);
             }
+
+            if (typeCombo != null)
+            {
+                ScheduleFocusToVisibleRemapperControl(typeCombo);
+            }
         }
 
         private int GetKeyCodeFromDropdownIndex(int index)
@@ -6930,6 +6935,11 @@ namespace XboxGamingBar
                 LegionGamepadMouseComboBox.Visibility = type == 2 ? Visibility.Visible : Visibility.Collapsed;
             if (LegionGamepadKeyboardPanel != null)
                 LegionGamepadKeyboardPanel.Visibility = type == 1 ? Visibility.Visible : Visibility.Collapsed;
+
+            if (LegionGamepadTypeComboBox != null)
+            {
+                ScheduleFocusToVisibleRemapperControl(LegionGamepadTypeComboBox);
+            }
         }
 
         private void UpdateGamepadKeyboardKeyTags(List<int> keys)
@@ -8852,6 +8862,7 @@ namespace XboxGamingBar
                 lastFocusedComboBox = comboBox;
                 if (!comboBox.IsDropDownOpen && TryStepComboBoxSelection(comboBox, -1))
                 {
+                    TryFocusRemapperTargetForComboBox(comboBox);
                     e.Handled = true;
                 }
 
@@ -8863,6 +8874,7 @@ namespace XboxGamingBar
                 lastFocusedComboBox = comboBox;
                 if (!comboBox.IsDropDownOpen && TryStepComboBoxSelection(comboBox, 1))
                 {
+                    TryFocusRemapperTargetForComboBox(comboBox);
                     e.Handled = true;
                 }
 
@@ -8876,6 +8888,7 @@ namespace XboxGamingBar
                 {
                     if (TryOpenComboBox(comboBox) || TryStepComboBoxSelection(comboBox, 1))
                     {
+                        TryFocusRemapperTargetForComboBox(comboBox);
                         e.Handled = true;
                     }
                 }
@@ -9135,6 +9148,114 @@ namespace XboxGamingBar
             comboBox.SelectedIndex = nextIndex;
             comboBox.Focus(FocusState.Programmatic);
             return true;
+        }
+
+        private void ScheduleFocusToVisibleRemapperControl(ComboBox sourceComboBox)
+        {
+            if (sourceComboBox == null)
+            {
+                return;
+            }
+
+            _ = Dispatcher.RunAsync(CoreDispatcherPriority.Low, () =>
+            {
+                if (!isUnloading)
+                {
+                    TryFocusRemapperTargetForComboBox(sourceComboBox);
+                }
+            });
+        }
+
+        private bool TryFocusRemapperTargetForComboBox(ComboBox comboBox)
+        {
+            if (comboBox == null)
+            {
+                return false;
+            }
+
+            string name = comboBox.Name ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return false;
+            }
+
+            if (name.StartsWith("LegionButton", StringComparison.Ordinal) &&
+                name.EndsWith("TypeComboBox", StringComparison.Ordinal))
+            {
+                string buttonName = name.Substring("LegionButton".Length, name.Length - "LegionButton".Length - "TypeComboBox".Length);
+                return TryFocusVisibleButtonRemapperControl(buttonName);
+            }
+
+            if (string.Equals(name, "LegionGamepadTypeComboBox", StringComparison.Ordinal))
+            {
+                return TryFocusVisibleGamepadRemapperControl();
+            }
+
+            return false;
+        }
+
+        private bool TryFocusVisibleButtonRemapperControl(string buttonName)
+        {
+            var gamepadCombo = FindName($"LegionButton{buttonName}ComboBox") as ComboBox;
+            var mouseCombo = FindName($"LegionButton{buttonName}MouseComboBox") as ComboBox;
+            var keyCombo = FindName($"LegionButton{buttonName}KeyComboBox") as ComboBox;
+            var keyboardPanel = FindName($"LegionButton{buttonName}KeyboardPanel") as FrameworkElement;
+
+            if (gamepadCombo != null && gamepadCombo.Visibility == Visibility.Visible && gamepadCombo.IsEnabled)
+            {
+                gamepadCombo.Focus(FocusState.Programmatic);
+                lastFocusedComboBox = gamepadCombo;
+                return true;
+            }
+
+            if (mouseCombo != null && mouseCombo.Visibility == Visibility.Visible && mouseCombo.IsEnabled)
+            {
+                mouseCombo.Focus(FocusState.Programmatic);
+                lastFocusedComboBox = mouseCombo;
+                return true;
+            }
+
+            if (keyboardPanel != null && keyboardPanel.Visibility == Visibility.Visible && keyCombo != null && keyCombo.IsEnabled)
+            {
+                keyCombo.Focus(FocusState.Programmatic);
+                lastFocusedComboBox = keyCombo;
+                return true;
+            }
+
+            return false;
+        }
+
+        private bool TryFocusVisibleGamepadRemapperControl()
+        {
+            if (LegionGamepadActionComboBox != null &&
+                LegionGamepadActionComboBox.Visibility == Visibility.Visible &&
+                LegionGamepadActionComboBox.IsEnabled)
+            {
+                LegionGamepadActionComboBox.Focus(FocusState.Programmatic);
+                lastFocusedComboBox = LegionGamepadActionComboBox;
+                return true;
+            }
+
+            if (LegionGamepadMouseComboBox != null &&
+                LegionGamepadMouseComboBox.Visibility == Visibility.Visible &&
+                LegionGamepadMouseComboBox.IsEnabled)
+            {
+                LegionGamepadMouseComboBox.Focus(FocusState.Programmatic);
+                lastFocusedComboBox = LegionGamepadMouseComboBox;
+                return true;
+            }
+
+            if (LegionGamepadKeyboardPanel != null &&
+                LegionGamepadKeyboardPanel.Visibility == Visibility.Visible &&
+                LegionGamepadKeyComboBox != null &&
+                LegionGamepadKeyComboBox.IsEnabled)
+            {
+                LegionGamepadKeyComboBox.Focus(FocusState.Programmatic);
+                lastFocusedComboBox = LegionGamepadKeyComboBox;
+                return true;
+            }
+
+            return false;
         }
 
         private bool TryCloseComboBox(FrameworkElement focusedElement)

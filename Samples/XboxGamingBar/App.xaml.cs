@@ -177,6 +177,7 @@ namespace XboxGamingBar
                 return false;
             }
 
+            Logger.Info($"Received OpenCommonTweaks app-level request. Widget null={gamingXboxGameBarWidget == null}, SettingsWidget null={gamingSettingsXboxGameBarWidget == null}");
             _ = RestoreCommonTweaksWidgetAsync();
             return true;
         }
@@ -185,6 +186,7 @@ namespace XboxGamingBar
         {
             try
             {
+                Logger.Info($"RestoreCommonTweaksWidgetAsync starting. Widget null={gamingXboxGameBarWidget == null}, SettingsWidget null={gamingSettingsXboxGameBarWidget == null}");
                 if (gamingXboxGameBarWidget == null)
                 {
                     Logger.Warn("OpenCommonTweaks requested, but no active Game Bar widget instance is available to restore.");
@@ -192,6 +194,7 @@ namespace XboxGamingBar
                 }
 
                 var control = new XboxGameBarWidgetControl(gamingXboxGameBarWidget);
+                Logger.Info("Calling RestoreAsync for CommonTweaks widget.");
                 await control.RestoreAsync("CommonTweaksWidget");
                 Logger.Info("Requested Game Bar to restore CommonTweaks widget.");
             }

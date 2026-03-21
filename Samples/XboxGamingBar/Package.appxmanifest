@@ -11,7 +11,7 @@
   <Identity
     Name="CommonTweaks.10365195AA1EC"
     Publisher="CN=CommonTweaks Test"
-    Version="0.1.0.4" />
+    Version="0.1.0.5" />
 
   <mp:PhoneIdentity PhoneProductId="c2dd2cd0-7156-428e-b305-d3dd3505b10d" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 

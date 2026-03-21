@@ -2038,7 +2038,7 @@ namespace XboxGamingBarHelper.Legion
         private async Task HandleSpecialButtonAsync(LegionSpecialButton button)
         {
             var action = GetDefaultSpecialButtonAction(button);
-            Logger.Info($"Handling Legion special button {button} with action {action}.");
+            Logger.Info($"Handling Legion special button {button} with action {action}. Connection null={Connection == null}.");
 
             if (button == LegionSpecialButton.LegionSpace || button == LegionSpecialButton.QuickMenu)
             {
@@ -2088,12 +2088,14 @@ namespace XboxGamingBarHelper.Legion
         {
             try
             {
+                Logger.Info("RequestOpenCommonTweaksAsync invoked.");
                 if (Connection == null)
                 {
                     Logger.Warn("Cannot request CommonTweaks widget restore because the app service connection is null.");
                     return;
                 }
 
+                Logger.Info("Sending OpenCommonTweaks request over AppService.");
                 var response = await Connection.SendMessageAsync(new ValueSet
                 {
                     { "OpenCommonTweaks", true }
@@ -2143,7 +2145,9 @@ namespace XboxGamingBarHelper.Legion
                             await Task.Delay(delayMs);
                         }
 
-                        XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+G");
+                        bool sent = XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+G");
+                        Logger.Info($"CommonTweaks restore burst ({reason}, delay {delayMs}ms) sent Win+G: {sent}");
+                        Logger.Info($"CommonTweaks restore burst ({reason}, delay {delayMs}ms) requesting widget restore.");
                         await RequestOpenCommonTweaksAsync();
                     }
                     catch (Exception ex)
@@ -2167,7 +2171,8 @@ namespace XboxGamingBarHelper.Legion
                             await Task.Delay(delayMs);
                         }
 
-                        XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+G");
+                        bool sent = XboxGamingBarHelper.Windows.User32.SendKeyboardShortcut("Win+G");
+                        Logger.Info($"Game Bar open burst ({reason}, delay {delayMs}ms) sent Win+G: {sent}");
                     }
                     catch (Exception ex)
                     {
