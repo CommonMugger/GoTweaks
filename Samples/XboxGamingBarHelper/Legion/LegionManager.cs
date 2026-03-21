@@ -92,7 +92,10 @@ namespace XboxGamingBarHelper.Legion
         private const int TDP_REFRESH_INTERVAL_MS = 2000; // Refresh Legion custom TDP readback every 2 seconds
         private DateTime lastConflictRefresh = DateTime.MinValue;
         private const int CONFLICT_REFRESH_INTERVAL_MS = 3000;
+        private DateTime lastConflictSuppressionAttempt = DateTime.MinValue;
+        private const int CONFLICT_SUPPRESSION_INTERVAL_MS = 1500;
         private string legionConflictProcesses = "";
+        private bool suppressLegionConflicts = false;
         private int controllerStateReapplyGeneration = 0;
         private static readonly int[] ControllerStateReapplyDelaysMs = { 0, 750, 2000, 5000 };
         private static readonly string[] KnownLegionConflictServiceNames =
@@ -1869,6 +1872,16 @@ namespace XboxGamingBarHelper.Legion
                     RefreshLegionConflictProcesses();
                     lastConflictRefresh = now;
                 }
+
+                if (suppressLegionConflicts &&
+                    (now - lastConflictSuppressionAttempt).TotalMilliseconds >= CONFLICT_SUPPRESSION_INTERVAL_MS)
+                {
+                    lastConflictSuppressionAttempt = now;
+                    if (!string.IsNullOrWhiteSpace(legionConflictProcesses))
+                    {
+                        PerformConflictTermination(disableStartupHooks: false, scheduleControllerReapply: false, reason: "continuous Legion suppression");
+                    }
+                }
             }
 
             if (isControllerConnected)
@@ -1994,6 +2007,7 @@ namespace XboxGamingBarHelper.Legion
 
             if (button == LegionSpecialButton.LegionSpace || button == LegionSpecialButton.QuickMenu)
             {
+                suppressLegionConflicts = true;
                 ScheduleConflictCleanupBurst($"{button} special button");
             }
 
@@ -2023,6 +2037,8 @@ namespace XboxGamingBarHelper.Legion
             {
                 case LegionSpecialButton.LegionSpace:
                     return LegionSpecialButtonAction.OpenCommonTweaks;
+                case LegionSpecialButton.QuickMenu:
+                    return LegionSpecialButtonAction.OpenGameBar;
                 case LegionSpecialButton.ShowDesktop:
                     return LegionSpecialButtonAction.ShowDesktop;
                 case LegionSpecialButton.AppSwitch:
@@ -2204,6 +2220,7 @@ namespace XboxGamingBarHelper.Legion
 
         public void TerminateConflictingSoftware()
         {
+            suppressLegionConflicts = true;
             PerformConflictTermination(disableStartupHooks: true, scheduleControllerReapply: true, reason: "manual conflict termination");
         }
 

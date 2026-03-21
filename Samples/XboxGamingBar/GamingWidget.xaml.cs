@@ -8824,13 +8824,37 @@ namespace XboxGamingBar
                 return;
             }
 
+            if (e.Key == VirtualKey.GamepadDPadLeft || e.Key == VirtualKey.Left || e.Key == VirtualKey.GamepadLeftShoulder)
+            {
+                lastFocusedComboBox = comboBox;
+                if (!comboBox.IsDropDownOpen && TryStepComboBoxSelection(comboBox, -1))
+                {
+                    e.Handled = true;
+                }
+
+                return;
+            }
+
+            if (e.Key == VirtualKey.GamepadDPadRight || e.Key == VirtualKey.Right || e.Key == VirtualKey.GamepadRightShoulder)
+            {
+                lastFocusedComboBox = comboBox;
+                if (!comboBox.IsDropDownOpen && TryStepComboBoxSelection(comboBox, 1))
+                {
+                    e.Handled = true;
+                }
+
+                return;
+            }
+
             if (e.Key == VirtualKey.GamepadA || e.Key == VirtualKey.Enter || e.Key == VirtualKey.Space)
             {
                 lastFocusedComboBox = comboBox;
                 if (!comboBox.IsDropDownOpen)
                 {
-                    comboBox.IsDropDownOpen = true;
-                    e.Handled = true;
+                    if (TryOpenComboBox(comboBox) || TryStepComboBoxSelection(comboBox, 1))
+                    {
+                        e.Handled = true;
+                    }
                 }
 
                 return;
@@ -9056,6 +9080,37 @@ namespace XboxGamingBar
                 }
             });
 
+            return comboBox.IsDropDownOpen;
+        }
+
+        private bool TryStepComboBoxSelection(ComboBox comboBox, int delta)
+        {
+            if (comboBox == null || comboBox.Items == null || comboBox.Items.Count == 0 || delta == 0)
+            {
+                return false;
+            }
+
+            int count = comboBox.Items.Count;
+            int currentIndex = comboBox.SelectedIndex;
+            if (currentIndex < 0)
+            {
+                currentIndex = 0;
+            }
+
+            int nextIndex = (currentIndex + delta) % count;
+            if (nextIndex < 0)
+            {
+                nextIndex += count;
+            }
+
+            if (nextIndex == comboBox.SelectedIndex && count == 1)
+            {
+                comboBox.Focus(FocusState.Programmatic);
+                return true;
+            }
+
+            comboBox.SelectedIndex = nextIndex;
+            comboBox.Focus(FocusState.Programmatic);
             return true;
         }
 
