@@ -114,13 +114,13 @@ namespace XboxGamingBarHelper.Legion
         private readonly HashSet<LegionSpecialButton> specialButtonsDown = new HashSet<LegionSpecialButton>();
         private readonly Dictionary<LegionSpecialButton, DateTime> specialButtonLastTriggered = new Dictionary<LegionSpecialButton, DateTime>();
         private static readonly TimeSpan SpecialButtonDebounce = TimeSpan.FromMilliseconds(600);
-        private static readonly TimeSpan SpecialButtonActionSuppression = TimeSpan.FromMilliseconds(2200);
+        private static readonly TimeSpan SpecialButtonActionCoalesceWindow = TimeSpan.FromMilliseconds(140);
         private static readonly int[] SpecialButtonConflictCleanupDelaysMs = { 0, 600, 1800, 4500 };
         private static readonly int[] CommonTweaksRestoreDelaysMs = { 500, 1500 };
         private static readonly int[] GameBarOpenDelaysMs = { 0 };
-        private DateTime specialButtonActionSuppressUntil = DateTime.MinValue;
-        private LegionSpecialButton? specialButtonActionSource = null;
-        private LegionSpecialButtonAction specialButtonActionKind = LegionSpecialButtonAction.Disabled;
+        private readonly object specialButtonActionLock = new object();
+        private CancellationTokenSource specialButtonActionCts;
+        private LegionSpecialButton? pendingSpecialButtonAction = null;
         private static readonly string[] KnownLegionConflictImagePatterns =
         {
             "Legion*.exe",
@@ -2098,11 +2098,79 @@ namespace XboxGamingBarHelper.Legion
             var action = GetDefaultSpecialButtonAction(button);
             Logger.Info($"Handling Legion special button {button} with action {action}. Connection null={Connection == null}.");
 
-            if (ShouldSuppressSpecialButtonAction(button, action))
+            if (button == LegionSpecialButton.LegionSpace || button == LegionSpecialButton.QuickMenu)
             {
+                QueueSpecialButtonAction(button);
                 return;
             }
 
+            await ExecuteSpecialButtonActionAsync(button);
+        }
+
+        private void QueueSpecialButtonAction(LegionSpecialButton button)
+        {
+            CancellationTokenSource cancellationSource;
+            LegionSpecialButton pendingButton;
+
+            lock (specialButtonActionLock)
+            {
+                pendingSpecialButtonAction = ChoosePreferredSpecialButton(pendingSpecialButtonAction, button);
+                specialButtonActionCts?.Cancel();
+                specialButtonActionCts?.Dispose();
+                specialButtonActionCts = new CancellationTokenSource();
+                cancellationSource = specialButtonActionCts;
+                pendingButton = pendingSpecialButtonAction ?? button;
+            }
+
+            Logger.Info($"Queued Legion special button {button} for coalesced handling. Pending action={pendingButton}.");
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(SpecialButtonActionCoalesceWindow, cancellationSource.Token);
+                }
+                catch (TaskCanceledException)
+                {
+                    return;
+                }
+
+                LegionSpecialButton resolvedButton;
+                lock (specialButtonActionLock)
+                {
+                    if (!ReferenceEquals(cancellationSource, specialButtonActionCts))
+                    {
+                        return;
+                    }
+
+                    resolvedButton = pendingSpecialButtonAction ?? button;
+                    pendingSpecialButtonAction = null;
+                    specialButtonActionCts = null;
+                }
+
+                Logger.Info($"Dispatching coalesced Legion special button action: {resolvedButton}.");
+                await ExecuteSpecialButtonActionAsync(resolvedButton);
+            });
+        }
+
+        private LegionSpecialButton ChoosePreferredSpecialButton(LegionSpecialButton? existingButton, LegionSpecialButton incomingButton)
+        {
+            if (!existingButton.HasValue)
+            {
+                return incomingButton;
+            }
+
+            if (existingButton == LegionSpecialButton.LegionSpace || incomingButton == LegionSpecialButton.LegionSpace)
+            {
+                return LegionSpecialButton.LegionSpace;
+            }
+
+            return incomingButton;
+        }
+
+        private async Task ExecuteSpecialButtonActionAsync(LegionSpecialButton button)
+        {
+            var action = GetDefaultSpecialButtonAction(button);
             bool hasKnownConflictProcess = HasKnownLegionConflictProcess();
 
             if ((button == LegionSpecialButton.LegionSpace || button == LegionSpecialButton.QuickMenu) && hasKnownConflictProcess)
@@ -2116,11 +2184,9 @@ namespace XboxGamingBarHelper.Legion
                 case LegionSpecialButtonAction.Disabled:
                     return;
                 case LegionSpecialButtonAction.OpenCommonTweaks:
-                    BeginSpecialButtonActionSuppression(button, action);
                     await OpenCommonTweaksFromSpecialButtonAsync(button);
                     return;
                 case LegionSpecialButtonAction.OpenGameBar:
-                    BeginSpecialButtonActionSuppression(button, action);
                     OpenGameBarFromSpecialButton(button);
                     return;
                 case LegionSpecialButtonAction.ShowDesktop:
@@ -2160,32 +2226,6 @@ namespace XboxGamingBarHelper.Legion
                 default:
                     return LegionSpecialButtonAction.Disabled;
             }
-        }
-
-        private bool ShouldSuppressSpecialButtonAction(LegionSpecialButton button, LegionSpecialButtonAction action)
-        {
-            if ((button != LegionSpecialButton.LegionSpace && button != LegionSpecialButton.QuickMenu) ||
-                action == LegionSpecialButtonAction.Disabled)
-            {
-                return false;
-            }
-
-            var now = DateTime.UtcNow;
-            if (now < specialButtonActionSuppressUntil)
-            {
-                Logger.Info($"Suppressing Legion special button {button} ({action}) until {specialButtonActionSuppressUntil:O} because {specialButtonActionSource?.ToString() ?? "unknown"} initiated {specialButtonActionKind}.");
-                return true;
-            }
-
-            return false;
-        }
-
-        private void BeginSpecialButtonActionSuppression(LegionSpecialButton button, LegionSpecialButtonAction action)
-        {
-            specialButtonActionSuppressUntil = DateTime.UtcNow + SpecialButtonActionSuppression;
-            specialButtonActionSource = button;
-            specialButtonActionKind = action;
-            Logger.Info($"Suppressing overlapping Legion special-button actions until {specialButtonActionSuppressUntil:O}. Source={button}, Action={action}.");
         }
 
         private async Task OpenCommonTweaksFromSpecialButtonAsync(LegionSpecialButton button)

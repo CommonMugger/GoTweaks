@@ -3332,22 +3332,35 @@ namespace XboxGamingBar
 
         private void ButtonRemappingExpandToggle_Click(object sender, RoutedEventArgs e)
         {
-            isButtonRemappingExpanded = !isButtonRemappingExpanded;
+            bool expanded = ButtonRemappingExpandToggle?.IsChecked == true;
+            SetButtonRemappingExpanded(expanded, focusFirstControl: true);
+        }
+
+        private void SetButtonRemappingExpanded(bool expanded, bool focusFirstControl)
+        {
+            isButtonRemappingExpanded = expanded;
+
+            if (ButtonRemappingExpandToggle != null && ButtonRemappingExpandToggle.IsChecked != expanded)
+            {
+                ButtonRemappingExpandToggle.IsChecked = expanded;
+            }
 
             if (ButtonRemappingContent != null)
             {
-                ButtonRemappingContent.Visibility = isButtonRemappingExpanded ? Visibility.Visible : Visibility.Collapsed;
+                ButtonRemappingContent.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
             }
 
             if (ButtonRemappingExpandIcon != null)
             {
                 // E70D = ChevronDown, E70E = ChevronUp
-                ButtonRemappingExpandIcon.Glyph = isButtonRemappingExpanded ? "\uE70E" : "\uE70D";
+                ButtonRemappingExpandIcon.Glyph = expanded ? "\uE70E" : "\uE70D";
             }
+
+            Logger.Info($"Button remapping expanded state set to {expanded}. FocusFirstControl={focusFirstControl}");
 
             UpdateRemapperXYFocus();
 
-            if (isButtonRemappingExpanded)
+            if (expanded && focusFirstControl)
             {
                 ScheduleFocusToVisibleRemapperControl(LegionButtonY1TypeComboBox);
             }
@@ -9908,6 +9921,13 @@ namespace XboxGamingBar
             var toggleButton = FindAncestorOrSelf<ToggleButton>(focusedElement);
             if (toggleButton != null)
             {
+                if (ReferenceEquals(toggleButton, ButtonRemappingExpandToggle))
+                {
+                    bool expanded = !(toggleButton.IsChecked ?? false);
+                    SetButtonRemappingExpanded(expanded, focusFirstControl: true);
+                    return true;
+                }
+
                 var peer = FrameworkElementAutomationPeer.CreatePeerForElement(toggleButton) ?? new ToggleButtonAutomationPeer(toggleButton);
                 if (peer.GetPattern(PatternInterface.Invoke) is IInvokeProvider invokeProvider)
                 {
